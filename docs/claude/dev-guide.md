@@ -12,12 +12,47 @@
 
 All commands run from the bench root, not from this app directory, using `bench`:
 
-- Run this app's tests: `bench --site <sitename> run-tests --app rohit_common`
-- Run a single test file: `bench --site <sitename> run-tests --module rohit_common.rohit_common.doctype.eway_bill.test_eway_bill`
-- On a site with real data add `--skip-before-tests`. ERPNext's `before_tests` hook saves its own test defaults in Selling Settings and other settings, and fails if a mandatory setting is empty (`MandatoryError ... sales_update_frequency`).
+- Run this app's tests: `bench --site <sitename> run-tests --skip-before-tests --app rohit_common`
+- Run a single test file: `bench --site <sitename> run-tests --skip-before-tests --module rohit_common.rohit_common.doctype.eway_bill.test_eway_bill`
+- Always use `--skip-before-tests`. See "Why `--skip-before-tests`" below.
 - Apply migrations (schema + `before_migrate` patches): `bench --site <sitename> migrate`
 - Open a bench Python console: `bench --site <sitename> console`
 - Site-local Python environment: `<bench-root>/env/bin/python`
 - Install or update this app's Python packages (`requirements.txt`, read by `setup.py`): `bench setup requirements --python`. A plain `bench migrate` does **not** install packages. Run this first after a pull that changes `requirements.txt` — e.g. the `backfill_signed_qr_code` patch fails migrate with these steps if `zxing-cpp` is missing. Keep `requirements.txt` compatible with Frappe/ERPNext `version-13` pins — see "Python requirements" in `CLAUDE.md`.
 
 There is no separate lint/build/frontend toolchain in this app — JS assets in `public/js/` are plain Desk form scripts loaded via `doctype_js` in `hooks.py`, not bundled.
+
+## Why `--skip-before-tests`
+
+Without the flag, ERPNext runs `erpnext.setup.utils.before_tests` and commits the result. A test rollback does not undo it. The hook does these things:
+
+- Deletes all rows of Item Price, Leave Allocation, Leave Application and Salary Slip.
+- Sets `auto_insert_price_list_rate_if_missing` in Stock Settings to 0.
+- Enables all domains and gives Administrator all roles.
+- Saves root values as the customer group and territory in Selling Settings. This fails if a mandatory setting is empty (`MandatoryError ... sales_update_frequency`).
+
+### History
+
+- 2026-11-26: `run-tests` commands without the flag ran on `dev-rigpl-v12`. Item Price was empty after the run. The same four tables were also empty on `dev-rb-v12`. We restored all four tables on `dev-rigpl-v12` from a production SQL dump of 2026-11-03: Item Price (91434 rows), Leave Allocation (6), Leave Application (4852) and Salary Slip (18241). We did not restore the settings and roles that the hook changed. We did not restore `dev-rb-v12`.
+
+### Restore a table from a SQL dump
+
+1. Make sure that the table is empty.
+2. Get the `CREATE TABLE` and `INSERT INTO` lines of the table from the dump.
+3. Compare the dump columns with the live columns.
+4. Do not run the `DROP TABLE` line. It replaces the live schema with the dump schema.
+5. Add the dump column names to each `INSERT INTO` line. A new live column then gets its default value.
+6. Run the `INSERT INTO` lines in one transaction.
+7. If a new column needs a value, fill it in the same transaction. Use the ERPNext patch of that column as the source.
+8. Compare the row count with the dump.
+
+`bench mariadb` uses safe update mode. An `UPDATE` needs a key in `WHERE` or a `LIMIT`.
+
+On 2026-11-26 the live tables had these differences from the dump:
+
+| Table | Difference | Action |
+|---|---|---|
+| Item Price | New column `batch_no`, wider decimals | None |
+| Leave Application | Wider decimals | None |
+| Leave Allocation | New columns `company`, `leave_policy_assignment`, wider decimals | Set `company` from the Employee (`set_company_in_leave_ledger_entry`) |
+| Salary Slip | New currency, base amount and year to date columns, wider columns | Set `currency`, `exchange_rate` and the base amounts (`updates_for_multi_currency_payroll`). The year to date, month to date and days columns stay 0 |
