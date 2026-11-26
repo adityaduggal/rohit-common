@@ -5,10 +5,6 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "sb1",
-  "roles_allow_pub_att",
-  "docs_with_pub_att",
-  "auto_deletion_policy_for_files",
   "sb2",
   "max_days_to_keep_version",
   "auto_delete_from_version",
@@ -60,30 +56,6 @@
   "whitebooks_eway_sandbox_client_secret"
  ],
  "fields": [
-  {
-   "collapsible": 1,
-   "fieldname": "sb1",
-   "fieldtype": "Section Break",
-   "label": "File Attachment Settings"
-  },
-  {
-   "fieldname": "roles_allow_pub_att",
-   "fieldtype": "Table",
-   "label": "Roles Allowed Public Attachments",
-   "options": "Has Role"
-  },
-  {
-   "fieldname": "docs_with_pub_att",
-   "fieldtype": "Table",
-   "label": "Documents Allowed with Public Attachments",
-   "options": "Global Search DocType"
-  },
-  {
-   "fieldname": "auto_deletion_policy_for_files",
-   "fieldtype": "Table",
-   "label": "Auto Deletion Policy for Files",
-   "options": "Global Search DocType"
-  },
   {
    "collapsible": 1,
    "fieldname": "sb2",
@@ -369,7 +341,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-10-27 23:15:41.659873",
+ "modified": "2026-11-26 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "Rohit Settings",

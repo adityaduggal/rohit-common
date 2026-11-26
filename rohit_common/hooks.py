@@ -26,7 +26,10 @@ override_whitelisted_methods = {  # Below mentod would also take into account th
 
 # include js, css files in header of desk.html
 # app_include_css = "/assets/rohit_common/css/rohit_common.css"
-app_include_js = ["/assets/rohit_common/js/file_uploader_search.js"]
+app_include_js = [
+    "/assets/rohit_common/js/file_uploader_search.js",
+    "/assets/rohit_common/js/file_attachment_guide.js",
+]
 
 # include js, css files in header of web template
 # web_include_css = "/assets/rohit_common/css/rohit_common.css"
@@ -184,11 +187,8 @@ doc_events = {
         "validate": "rohit_common.rohit_common.validations.supplier.validate",
     },
     "User": {"validate": "rohit_common.rohit_common.validations.user.validate"},
-    #   "*": {
-    #       "on_update": "method",
-    #       "on_cancel": "method",
-    #       "on_trash": "method"
-    #   }
+    # Checks the File Attachment Rule of a DocType, if it has one
+    "*": {"before_submit": "rohit_common.utils.file_checks.before_submit"},
 }
 
 # Scheduled Tasks

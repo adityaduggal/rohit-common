@@ -8,9 +8,12 @@
 from __future__ import unicode_literals
 import time
 import frappe
+from frappe.utils import add_days, date_diff, now_datetime, nowdate
 from ...utils.rohit_common_utils import rebuild_tree, apply_batched_field_update
 from rohit_common.core.file import check_file_availability, delete_file_dt, check_and_move_file, correct_file_name_url
-from ..validations.transaction_lock import conditions_sql, parse_conditions
+from rohit_common.core.file import is_public_doctype
+from rohit_common.utils.file_rules import (
+    evaluate_condition, get_deletion_rules, get_folder_rule, get_matching_rule, get_rule_label)
 
 
 def execute():
@@ -88,45 +91,10 @@ def execute():
     frappe.db.commit()
     mark_time = int(time.time() - st_time)
 
-    # Now check the Doctypes in Settings for Auto Deletion Rule
+    # Now delete the files as the File Attachment Rules say
     print("Checking for Auto Deletion of Files")
     time.sleep(1)
-    ro_set = frappe.get_single("Rohit Settings")
-    tot_auto_delete = 0
-    auto_delete = 0
-    for row in ro_set.auto_deletion_policy_for_files:
-        dt_conds = ""
-        if row.doctype_conditions:
-            parsed = parse_conditions(row.doctype_conditions)
-            if not parsed:
-                # Without its condition the policy would delete more than it should, so skip it
-                frappe.log_error(f"Doctype Conditions for {row.document_type} are not valid: "
-                    f"{row.doctype_conditions}", "Auto Deletion of Files Skipped")
-                continue
-            dt_conds = " AND " + conditions_sql(row.document_type, parsed)
-        # The doctype table has no alias, because conditions_sql names its columns `tab{doctype}`.field
-        query = """SELECT fd.name FROM `tabFile` fd, `tab{doctype}` WHERE fd.attached_to_doctype = %(doctype)s AND
-        fd.creation <= DATE_SUB(NOW(), INTERVAL %(days)s DAY) AND `tab{doctype}`.name = fd.attached_to_name
-        {dt_conds}""".format(
-            doctype=row.document_type, dt_conds=dt_conds
-        )
-        files = frappe.db.sql(query, {"doctype": row.document_type, "days": row.days_to_keep}, as_dict=1)
-        tot_auto_delete += len(files)
-        for file in files:
-            auto_delete += 1
-            fd = frappe.get_doc("File", file.name)
-            # NOTE: the query above already joins `tab{doctype}` on dt.name = fd.attached_to_name,
-            # so the referenced document's existence is already confirmed by the SQL. The
-            # previous `frappe.get_doc(row.document_type, fd.attached_to_name)` here re-fetched
-            # that same document, once per file, for a result that was never used — a pure N+1
-            # with no effect. Removed.
-            comment = f"Removed {file.name} Due to Deletion Policy to Delete After {row.days_to_keep} Days"
-            delete_file_dt(fd, comment=comment)
-            if auto_delete % 500 == 0 and auto_delete > 0:
-                frappe.db.commit()
-                print(f"Committing Changes after {auto_delete} files Deleted. Total Time Elapsed "
-                      f"{int(time.time() - st_time)} seconds")
-    frappe.db.commit()
+    tot_auto_delete = delete_by_attachment_rules()
     del_time = int(time.time() - st_time)
 
     # Lastly Check all files in DB which are not Marked as Available on Server and Delete those files
@@ -162,16 +130,16 @@ def execute():
         fd = frappe.get_doc("File", file.name)
         file_available = check_file_availability(fd)
         if file_available == 1:
-            pub_allowed = 0
             # File is available and now check if its public and attached to DT where Public Files are not allowed
             # Then change the file to private and also mark as available
             if fd.is_private != 1:
                 if fd.attached_to_doctype:
-                    for d in ro_set.docs_with_pub_att:
-                        if d.document_type == fd.attached_to_doctype:
-                            pub_allowed = 1
-                            break
-                    if pub_allowed != 1:
+                    try:
+                        pub_allowed = is_public_doctype(fd)
+                    except Exception:
+                        frappe.log_error(frappe.get_traceback(), f"Public File Check Failed: {fd.name}")
+                        continue
+                    if not pub_allowed:
                         fd.file_available_on_server = 1
                         fd.is_private = 1
             if fd.attached_to_name:
@@ -207,6 +175,95 @@ def execute():
     print(f"Total No of Files Attached to Unavailable Documents = {non_avail_dt}")
     print(f"Total Time Take for Making Files Available = {avail_time - mark_time} seconds")
     print(f"Total Time Taken {tot_time} seconds")
+
+
+def delete_by_attachment_rules():
+    """Deletes old files as the File Attachment Rules say, and returns the number of files."""
+    rules = get_deletion_rules()
+    return delete_attached_files(rules) + delete_folder_files(rules)
+
+
+def delete_attached_files(rules):
+    min_days_by_doctype = {}
+    for rule in rules:
+        if rule.apply_to != "Folder":
+            days = min_days_by_doctype.get(rule.document_type, rule.delete_after_days)
+            min_days_by_doctype[rule.document_type] = min(days, rule.delete_after_days)
+    deleted = 0
+    for doctype, min_days in min_days_by_doctype.items():
+        files_by_parent = {}
+        for file in get_old_files(min_days, {"attached_to_doctype": doctype,
+                "attached_to_name": ["is", "set"]}):
+            files_by_parent.setdefault(file.attached_to_name, []).append(file)
+        for parent_name, files in files_by_parent.items():
+            deleted += delete_safely(f"{doctype} {parent_name}",
+                delete_files_of_document, doctype, parent_name, files)
+    return deleted
+
+
+def delete_folder_files(rules):
+    """Files with no linked document follow the rule of their folder."""
+    files = {}
+    for rule in rules:
+        if rule.apply_to == "Folder":
+            # LIKE can also match other folders. get_folder_rule decides for each file.
+            for file in get_old_files(rule.delete_after_days, {
+                    "attached_to_doctype": ["is", "not set"], "folder": ["like", rule.folder + "%"]}):
+                files[file.name] = file
+    return sum(delete_safely(f"File {name}", delete_file_of_folder, name) for name in files)
+
+
+def get_old_files(days, filters):
+    filters.update({"is_folder": 0, "important_document_for_archive": 0,
+        "creation": ["<=", add_days(now_datetime(), -days)]})
+    return frappe.get_all("File", filters=filters, fields=["name", "attached_to_name", "creation"])
+
+
+def delete_safely(label, method, *args):
+    try:
+        deleted = method(*args)
+        if deleted:
+            frappe.db.commit()
+        return deleted
+    except Exception:
+        # Keep the files if the rule cannot be checked, and go on with the next ones
+        frappe.db.rollback()
+        frappe.log_error(frappe.get_traceback(), f"Rule Deletion of Files Failed: {label}"[:140])
+        return 0
+
+
+def delete_files_of_document(doctype, name, files):
+    parent = frappe.get_doc(doctype, name)
+    rule = get_matching_rule(parent)
+    if not is_due_for_deletion(rule, parent):
+        return 0
+    old_enough = [file for file in files if date_diff(nowdate(), file.creation) >= rule.delete_after_days]
+    for file in old_enough:
+        delete_by_rule(frappe.get_doc("File", file.name), rule)
+    return len(old_enough)
+
+
+def delete_file_of_folder(name):
+    file_doc = frappe.get_doc("File", name)
+    rule = get_folder_rule(file_doc)
+    if not is_due_for_deletion(rule, file_doc):
+        return 0
+    if date_diff(nowdate(), file_doc.creation) < rule.delete_after_days:
+        return 0
+    delete_by_rule(file_doc, rule)
+    return 1
+
+
+def is_due_for_deletion(rule, subject):
+    if not (rule and rule.delete_after_days):
+        return False
+    return not rule.deletion_condition or evaluate_condition(rule, "deletion_condition", subject)
+
+
+def delete_by_rule(file_doc, rule):
+    comment = (f"Removed {file_doc.name} by File Attachment Rule {get_rule_label(rule)} to Delete "
+        f"After {rule.delete_after_days} Days")
+    delete_file_dt(file_doc, comment=comment)
 
 
 def check_correct_folders():

@@ -1,0 +1,187 @@
+{
+ "actions": [],
+ "autoname": "FAR-.###",
+ "creation": "2026-11-26 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "apply_to",
+  "document_type",
+  "folder",
+  "include_subfolders",
+  "cb1",
+  "enabled",
+  "priority",
+  "valid_from",
+  "max_file_size",
+  "sb_condition",
+  "condition",
+  "sb_specs",
+  "specs",
+  "sb_public",
+  "allow_public",
+  "roles",
+  "cb_deletion",
+  "delete_after_days",
+  "deletion_condition"
+ ],
+ "fields": [
+  {
+   "description": "3 to 50 characters: letters, digits, spaces, - and _.",
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Title",
+   "reqd": 1
+  },
+  {
+   "default": "DocType",
+   "fieldname": "apply_to",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Apply To",
+   "options": "DocType\nFolder",
+   "reqd": 1
+  },
+  {
+   "depends_on": "eval:doc.apply_to != 'Folder'",
+   "fieldname": "document_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Document Type",
+   "mandatory_depends_on": "eval:doc.apply_to != 'Folder'",
+   "options": "DocType"
+  },
+  {
+   "depends_on": "eval:doc.apply_to == 'Folder'",
+   "description": "Applies to files with no linked document.",
+   "fieldname": "folder",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Folder",
+   "mandatory_depends_on": "eval:doc.apply_to == 'Folder'",
+   "options": "File"
+  },
+  {
+   "default": "1",
+   "depends_on": "eval:doc.apply_to == 'Folder'",
+   "fieldname": "include_subfolders",
+   "fieldtype": "Check",
+   "label": "Include Subfolders"
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  },
+  {
+   "description": "The matching rule with the highest number wins.",
+   "fieldname": "priority",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Priority"
+  },
+  {
+   "description": "Documents created before this date skip the rule.",
+   "fieldname": "valid_from",
+   "fieldtype": "Date",
+   "label": "Valid From"
+  },
+  {
+   "fieldname": "max_file_size",
+   "fieldtype": "Int",
+   "label": "Max File Size"
+  },
+  {
+   "fieldname": "sb_condition",
+   "fieldtype": "Section Break"
+  },
+  {
+   "description": "Python expression, for example doc.type == \"Drawing\". Empty means all. Press Help for examples.",
+   "fieldname": "condition",
+   "fieldtype": "Code",
+   "label": "Condition",
+   "options": "Python"
+  },
+  {
+   "fieldname": "sb_specs",
+   "fieldtype": "Section Break",
+   "label": "Allowed Files"
+  },
+  {
+   "description": "With no rows, any file name is allowed.",
+   "fieldname": "specs",
+   "fieldtype": "Table",
+   "label": "Specs",
+   "options": "File Attachment Rule Spec"
+  },
+  {
+   "fieldname": "sb_public",
+   "fieldtype": "Section Break",
+   "label": "Public Files and Auto Deletion"
+  },
+  {
+   "fieldname": "allow_public",
+   "fieldtype": "Check",
+   "label": "Allow Public Files"
+  },
+  {
+   "depends_on": "allow_public",
+   "description": "With no rows, no user can create a public file.",
+   "fieldname": "roles",
+   "fieldtype": "Table",
+   "label": "Roles Allowed to Create Public Files",
+   "options": "Has Role"
+  },
+  {
+   "fieldname": "cb_deletion",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "0 means never. Minimum 30.",
+   "fieldname": "delete_after_days",
+   "fieldtype": "Int",
+   "label": "Delete After Days"
+  },
+  {
+   "description": "Files are deleted when this is true. Empty means all files that are old enough.",
+   "fieldname": "deletion_condition",
+   "fieldtype": "Code",
+   "label": "Deletion Condition",
+   "options": "Python"
+  }
+ ],
+ "links": [],
+ "modified": "2026-11-26 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "rohit_common",
+ "name": "File Attachment Rule",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "search_fields": "title,document_type,folder",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "title_field": "title",
+ "track_changes": 1
+}

@@ -11,6 +11,9 @@ from frappe.share import get_share_name
 from frappe.utils import get_site_base_path, cstr
 from frappe.core.doctype.file.file import File, get_content_hash
 from rohit_common.utils.rohit_common_utils import check_system_manager
+from rohit_common.utils.file_checks import check_upload
+from rohit_common.utils.file_rules import get_attached_rule, get_file_rule, get_folder_rule, get_rule_label
+from rohit_common.utils.guide_utils import guide_link
 from pathlib import Path
 
 
@@ -94,7 +97,10 @@ def on_trash(doc, method):
 def before_insert(doc, method):
     validate_folder(doc)
     try:
-        check_public_allowed(doc)
+        # The rule check comes first: check_public_allowed moves files, and a later error
+        # would leave the moved file with the old URL
+        rule = check_attachment_rule(doc)
+        check_public_allowed(doc, rule)
     except Exception:
         keep_shared_content(doc)
         raise
@@ -110,9 +116,35 @@ def keep_shared_content(doc):
         observers.remove(doc)
 
 
+def check_attachment_rule(doc):
+    """Checks a new File against its File Attachment Rule, and returns the rule."""
+    if doc.is_folder:
+        return None
+    rule, subject = get_file_rule(doc)
+    if rule:
+        is_private = is_private_file(doc) or wants_private_conversion(doc)
+        check_upload(doc, get_file_name(doc), rule, subject, is_private)
+    return rule
+
+
+def check_moved_file(doc):
+    """A File with no linked document must meet the rule of the folder that it moves to."""
+    if doc.is_new() or doc.is_folder or doc.attached_to_doctype or not doc.has_value_changed("folder"):
+        return
+    rule = get_folder_rule(doc)
+    if not rule:
+        return
+    if not (doc.is_private or rule.allow_public):
+        frappe.throw(
+            _("{0}: {1} does not allow public files.").format(doc.file_name, get_rule_label(rule))
+            + guide_link("public-files"), title=_("Public File Not Allowed"))
+    check_upload(doc, doc.file_name, rule, get_file_rule(doc)[1], doc.is_private)
+
+
 def validate(doc, method):
     if doc.mark_for_deletion == 1 and doc.important_document_for_archive == 1:
         frappe.throw(f"{doc.name} Cannot be Marked for Deletion as its an Important Document")
+    check_moved_file(doc)
     check_and_move_file(doc)
     get_size(doc)
     folder_related_jobs(doc)
@@ -141,20 +173,14 @@ def check_and_move_file(doc):
     in_private = 0
     in_public = 0
     file_available = check_file_availability(doc)
-    rset = frappe.get_doc("Rohit Settings")
     if doc.is_private != 1 and file_available == 2:
         file_url = "/private/files/" + doc.file_name
         old_full_path = get_site_base_path() + "/public" + doc.file_url
         full_file_path = get_site_base_path() + file_url
         if doc.attached_to_doctype:
-            dt_allowed = 0
             # Check if the Doctype is Allowed for Public Attachments if allowed then move the file to Public
             # Also make sure that file is not attached to another file if so all are public then move otherwise copy
-            for row in rset.docs_with_pub_att:
-                if doc.attached_to_doctype == row.document_type:
-                    dt_allowed = 1
-                    break
-            if dt_allowed == 1:
+            if is_public_doctype(doc):
                 other_files = get_other_files_by_name(doc)
                 # frappe.msgprint(f"Same File Name attached to {str(len(other_files))} more files")
                 for file in other_files:
@@ -229,19 +255,20 @@ def get_file_name(doc):
     return None
 
 
-def check_public_allowed(doc):
-    # Public files are allowed only for roles in roles_allow_pub_att and, when attached to a
-    # DocType, only for DocTypes in docs_with_pub_att. Anything else must be private.
-    # A folder has no content, so any user can create one.
+def check_public_allowed(doc, rule=None):
+    # Public files need a File Attachment Rule that allows them, and a role of that rule.
+    # Anything else must be private. A folder has no content, so any user can create one.
     if doc.is_folder:
         return
-    doc_allowed, role_allowed = get_public_allowed(doc)
+    doc_allowed, role_allowed = get_public_allowed(doc, rule)
     if doc_allowed == 1 and role_allowed == 1:
         return
-    if role_allowed != 1:
-        reason = f"{frappe.session.user} is not allowed to create public files"
+    if not rule:
+        reason = "no File Attachment Rule allows public files here"
+    elif doc_allowed != 1:
+        reason = f"{get_rule_label(rule)} does not allow public files"
     else:
-        reason = f"{doc.attached_to_doctype} is not allowed in Rohit Settings for public attachments"
+        reason = f"{frappe.session.user} has no role for public files in {get_rule_label(rule)}"
     convert_to_private(doc, reason)
 
 
@@ -254,10 +281,10 @@ def convert_to_private(doc, reason):
     file_name = get_file_name(doc)
     if not file_name:
         return
-    if not (doc.flags.convert_to_private or frappe.form_dict.get("convert_to_private")):
+    if not wants_private_conversion(doc):
         frappe.throw(
             _("{0}: {1}. Attach it again as a private file or confirm to convert it to private.").format(
-                file_name, reason), title=_("Public File Not Allowed"))
+                file_name, reason) + guide_link("public-files"), title=_("Public File Not Allowed"))
     doc.is_private = 1
     if not doc.file_url or doc.file_url.startswith("/private/"):
         return
@@ -277,31 +304,30 @@ def move_stored_file_to_private(doc, file_name):
     doc.file_url = private_url
 
 
-def get_public_allowed(doc):
-    rset = frappe.get_doc("Rohit Settings")
-    doc_allowed, role_allowed = 0, 0
-    user_roles = frappe.get_roles(frappe.session.user)
+def wants_private_conversion(doc):
+    return bool(doc.flags.convert_to_private or frappe.form_dict.get("convert_to_private"))
+
+
+def is_private_file(doc):
     # is_private is derived from file_url only later, in Frappe's validate
-    if doc.is_private == 1 or (doc.file_url or "").startswith("/private/"):
-        doc_allowed = 1
-        role_allowed = 1
-    else:
-        # Check if Role is allowed in Settings
-        for role in rset.roles_allow_pub_att:
-            if role.role in user_roles:
-                role_allowed = 1
-                break
-        # If file is attached to DT then check else return allowed=1
-        if doc.attached_to_doctype:
-            for dt in rset.docs_with_pub_att:
-                if doc.attached_to_doctype == dt.document_type:
-                    doc_allowed = 1
-                    break
-        else:
-            doc_allowed = 1
-    return doc_allowed, role_allowed
+    return doc.is_private == 1 or (doc.file_url or "").startswith("/private/")
 
 
+def is_public_doctype(doc):
+    """True if the document of an attached File may have public files."""
+    rule = get_attached_rule(doc.attached_to_doctype, doc.attached_to_name)[0]
+    return bool(rule and rule.allow_public)
+
+
+def get_public_allowed(doc, rule=None):
+    """Returns (doc_allowed, role_allowed) as 0 or 1."""
+    if is_private_file(doc):
+        return 1, 1
+    if not rule:
+        return 0, 0
+    user_roles = frappe.get_roles(frappe.session.user)
+    role_allowed = int(any(row.role in user_roles for row in rule.roles))
+    return int(bool(rule.allow_public)), role_allowed
 
 
 def get_size(doc):

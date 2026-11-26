@@ -1,0 +1,212 @@
+# -*- coding: utf-8 -*-
+# Copyright (c) 2026, Rohit Industries Group Private Limited and Contributors.
+# For license information, please see license.txt
+"""Checks files against the specs and size limits of a File Attachment Rule (#30)."""
+from __future__ import unicode_literals
+
+import os
+import re
+
+import frappe
+from frappe import _
+from frappe.core.doctype.file.file import get_max_file_size
+from frappe.utils import cint, cstr, escape_html
+
+from rohit_common.utils.file_rules import get_matching_rule, get_rule_label
+from rohit_common.utils.guide_utils import guide_link
+
+PLACEHOLDER_RE = re.compile(r"\{(\w+)\}")
+SPEC_SECTION = "allowed-files-specs"
+SIZE_SECTION = "file-size-limit"
+
+
+def check_upload(file_doc, file_name, rule, subject, is_private):
+	"""
+	Throws if a new or moved File breaks the rule. `subject` is None for a form that is not
+	saved yet: then name patterns cannot be checked.
+	"""
+	if not file_name:
+		return
+	spec = None
+	if rule.specs and subject is not None:
+		if _is_amendment_copy(file_doc, subject):
+			return
+		spec = match_spec(rule, file_name, subject, file_doc.content_hash)
+		if not spec:
+			_throw_wrong_name(rule, file_name, subject)
+		if spec.private_only and not is_private:
+			_throw_not_private(rule, file_name)
+	check_size(rule, spec, file_name, get_file_size(file_doc))
+
+
+def check_attachments(doc):
+	"""Throws if the files attached to doc do not meet its rule."""
+	rule = get_matching_rule(doc)
+	if not (rule and (rule.specs or rule.max_file_size)):
+		return
+	files = frappe.get_all(
+		"File",
+		filters={"attached_to_doctype": doc.doctype, "attached_to_name": doc.name, "is_folder": 0},
+		fields=["file_name", "file_url", "content_hash", "is_private", "file_size"],
+	)
+	counts = {}
+	for file in files:
+		file_name = file.file_name or cstr(file.file_url).split("/")[-1]
+		spec = None
+		if rule.specs:
+			spec = match_spec(rule, file_name, doc, file.content_hash)
+			if not spec:
+				_throw_wrong_name(rule, file_name, doc)
+			if spec.private_only and not file.is_private:
+				_throw_not_private(rule, file_name)
+			counts[spec.idx] = counts.get(spec.idx, 0) + 1
+		check_size(rule, spec, file_name, file.file_size)
+	_check_counts(rule, counts, doc)
+
+
+def before_submit(doc, method=None):
+	check_attachments(doc)
+
+
+def match_spec(rule, file_name, doc, content_hash=None):
+	"""Returns the first spec of the rule that accepts file_name, else None."""
+	candidates = _original_names(file_name, content_hash)
+	for spec in rule.specs:
+		if any(_spec_accepts(spec, candidate, doc) for candidate in candidates):
+			return spec
+	return None
+
+
+def check_size(rule, spec, file_name, size):
+	"""The spec limit wins over the rule limit. With neither, Frappe checks the site limit."""
+	own_limit = cint(spec and spec.max_file_size) or cint(rule.max_file_size)
+	if not own_limit:
+		return
+	# The site limit can be lowered after the rule is saved
+	limit = min(own_limit, get_max_file_size())
+	if cint(size) > limit:
+		frappe.throw(
+			_("File {0} has {1} bytes. {2} allows {3} bytes.{4}").format(
+				escape_html(file_name), size, escape_html(get_rule_label(rule)), limit,
+				guide_link(SIZE_SECTION)),
+			title=_("File Too Large"))
+
+
+def get_file_size(file_doc):
+	"""A File made from a file_url only has no file_size yet."""
+	if file_doc.file_size or not cstr(file_doc.file_url).startswith(("/files/", "/private/files/")):
+		return file_doc.file_size
+	path = file_doc.get_full_path()
+	return os.path.getsize(path) if os.path.isfile(path) else 0
+
+
+def get_extensions(spec):
+	parts = cstr(spec.allowed_extensions).split(",")
+	return [part.strip().lstrip(".").lower() for part in parts if part.strip(" .")]
+
+
+def _original_names(file_name, content_hash):
+	"""Frappe adds the end of the content hash to a name that is already on disk."""
+	names = [file_name]
+	stem, extension = os.path.splitext(file_name)
+	suffix = cstr(content_hash)[-6:]
+	if suffix and stem.endswith(suffix):
+		names.append(stem[:-len(suffix)] + extension)
+	return names
+
+
+def _spec_accepts(spec, file_name, doc):
+	stem = os.path.splitext(file_name)[0]
+	extensions = get_extensions(spec)
+	if extensions:
+		# Longest first, so that tar.gz wins over gz
+		for extension in sorted(extensions, key=len, reverse=True):
+			if file_name.lower().endswith("." + extension):
+				stem = file_name[:-len(extension) - 1]
+				break
+		else:
+			return False
+	return not spec.name_pattern or stem in _expected_names(spec, doc)
+
+
+def _expected_names(spec, doc):
+	return [_format_pattern(spec.name_pattern, doc, name) for name in _document_names(doc)]
+
+
+def _document_names(doc):
+	"""An amended document keeps the files of the documents before it."""
+	names = [doc.get("name")]
+	amended_from = doc.get("amended_from")
+	if amended_from:
+		names.append(amended_from)
+		# Frappe names amendments <first name>-1, -2 (frappe/model/naming.py _set_amended_name)
+		if frappe.db.get_value(doc.doctype, amended_from, "amended_from"):
+			names.append(amended_from.rsplit("-", 1)[0])
+	return names
+
+
+def _format_pattern(pattern, doc, name):
+	def value_of(match):
+		fieldname = match.group(1)
+		value = name if fieldname == "name" else doc.get(fieldname)
+		if value is None or value == "":
+			frappe.throw(
+				_("Set the field {0} of {1} and save before you attach files.").format(
+					fieldname, escape_html(cstr(doc.get("name")))),
+				title=_("Missing Value for Attachment Name"))
+		return cstr(value)
+
+	# File removes "/" from file names
+	return PLACEHOLDER_RE.sub(value_of, pattern).replace("/", "")
+
+
+def _is_amendment_copy(file_doc, doc):
+	"""Frappe copies the attachments when a user amends a document."""
+	if not (doc.get("amended_from") and file_doc.file_url):
+		return False
+	return bool(frappe.db.exists("File", {
+		"attached_to_doctype": doc.doctype,
+		"attached_to_name": doc.amended_from,
+		"file_url": file_doc.file_url,
+	}))
+
+
+def _check_counts(rule, counts, doc):
+	for spec in rule.specs:
+		count = counts.get(spec.idx, 0)
+		if count < cint(spec.min_count):
+			frappe.throw(
+				_("{0} needs at least {1} file(s), but has {2}. Expected: {3}").format(
+					escape_html(cstr(spec.label)), spec.min_count, count, _describe(spec, doc))
+				+ guide_link(SPEC_SECTION),
+				title=_("Missing Attachment"))
+		if spec.max_count and count > spec.max_count:
+			frappe.throw(
+				_("{0} allows at most {1} file(s), but has {2}. Expected: {3}").format(
+					escape_html(cstr(spec.label)), spec.max_count, count, _describe(spec, doc))
+				+ guide_link(SPEC_SECTION),
+				title=_("Too Many Attachments"))
+
+
+def _throw_wrong_name(rule, file_name, doc):
+	expected = "<br>".join(_describe(spec, doc) for spec in rule.specs)
+	frappe.throw(
+		_("File {0} does not match {1}. Expected one of:<br>{2}").format(
+			escape_html(file_name), escape_html(get_rule_label(rule)), expected)
+		+ guide_link(SPEC_SECTION),
+		title=_("Wrong Attachment Name"))
+
+
+def _throw_not_private(rule, file_name):
+	frappe.throw(
+		_("File {0} must be private ({1}).").format(
+			escape_html(file_name), escape_html(get_rule_label(rule))) + guide_link(SPEC_SECTION),
+		title=_("Attachment Must Be Private"))
+
+
+def _describe(spec, doc):
+	"""For example: 2D Drawing: DWG001-2D (extensions: pdf)"""
+	name = " or ".join(_expected_names(spec, doc)) if spec.name_pattern else _("any name")
+	extensions = ", ".join(get_extensions(spec)) or _("any")
+	return escape_html(_("{0}: {1} (extensions: {2})").format(
+		spec.label or _("File"), name, extensions))

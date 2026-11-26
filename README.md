@@ -130,7 +130,7 @@ Events in [hooks.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/hook
 * **File permissions and uploads ([file.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/core/file.py))**:
   * Overrides standard permission handlers (`custom_file_permissions`) to resolve access queries for files shared or not attached to specific documents.
   * Prevents users from deleting files checked as `important_document_for_archive`.
-  * Moves file paths between `/public/` and `/private/` assets depending on whitelists defined in settings.
+  * Moves file paths between `/public/` and `/private/` assets as the File Attachment Rules allow.
   * Enhances file name searches, factoring in custom criteria declared on standard forms.
 
 ### 4. Asynchronous Scheduled Tasks (`scheduled_tasks/`)
@@ -151,14 +151,16 @@ Automated jobs executed via the Frappe scheduler:
 
 ---
 
+## File Attachments
+
+File names, size limits, public files and auto deletion are set in **File Attachment Rule** records. See the [File Attachment Guide](rohit_common/docs/user/file-attachments.md).
+
 ## Configuration & Key DocTypes
 
 ### `Rohit Settings` (Single DocType)
 Acts as the central configuration panel for the application.
 * **E-Invoicing Rules**: Toggles automated e-invoicing (`enable_einvoice`) and defines the start date (`einvoice_applicable_date`).
-* **Auto-Deletion Policies**: Lists document attachments to clean up, stating the age threshold (minimum 30 days) and custom SQL conditions.
 * **Background Documents**: Registers which DocTypes can be processed asynchronously in background queues (`bg_submit_cancel_docs`).
-* **Public Attachments**: Whitelists DocTypes (`docs_with_pub_att`) and Roles (`roles_allow_pub_att`) permitted to host files publicly.
 * **Version Control**: Defines lifetime policies (`max_days_to_keep_version`) to limit database storage consumed by changes logs.
 
 ### `eWay Bill`

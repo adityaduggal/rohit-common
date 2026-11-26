@@ -1,0 +1,100 @@
+{
+ "actions": [],
+ "creation": "2026-11-26 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "sb_file",
+  "label",
+  "name_pattern",
+  "cb_file",
+  "allowed_extensions",
+  "sb_limits",
+  "min_count",
+  "max_count",
+  "cb_limits",
+  "max_file_size",
+  "private_only"
+ ],
+ "fields": [
+  {
+   "fieldname": "sb_file",
+   "fieldtype": "Section Break",
+   "label": "File"
+  },
+  {
+   "columns": 2,
+   "fieldname": "label",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Label"
+  },
+  {
+   "columns": 2,
+   "description": "Without extension, for example {name}-2D. Empty means any name.",
+   "fieldname": "name_pattern",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Name Pattern"
+  },
+  {
+   "fieldname": "cb_file",
+   "fieldtype": "Column Break"
+  },
+  {
+   "columns": 3,
+   "description": "Comma list, for example pdf, dwg. Empty means any.",
+   "fieldname": "allowed_extensions",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Allowed Extensions"
+  },
+  {
+   "fieldname": "sb_limits",
+   "fieldtype": "Section Break",
+   "label": "Limits"
+  },
+  {
+   "columns": 1,
+   "fieldname": "min_count",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Min Count"
+  },
+  {
+   "columns": 1,
+   "description": "0 means no limit.",
+   "fieldname": "max_count",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Max Count"
+  },
+  {
+   "fieldname": "cb_limits",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "max_file_size",
+   "fieldtype": "Int",
+   "label": "Max File Size"
+  },
+  {
+   "columns": 1,
+   "fieldname": "private_only",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Private Only"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-11-26 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "rohit_common",
+ "name": "File Attachment Rule Spec",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

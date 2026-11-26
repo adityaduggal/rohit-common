@@ -2,13 +2,14 @@
 from __future__ import unicode_literals
 import time
 import frappe
-from rohit_common.core.file import check_file_availability, delete_file_dt, check_and_move_file
+from rohit_common.core.file import (check_file_availability, delete_file_dt, check_and_move_file,
+    is_public_doctype)
 from ..utils.rohit_common_utils import rebuild_tree
 
 
 def execute():
-    # First Part is to Convert Existing Public Files to Private files as defined in Rohit Settings
-    # If a doc type is not defined in Rohit Settings then all files attached to that doc type are converted to Private
+    # First Part is to Convert Existing Public Files to Private files as the File Attachment Rules say
+    # Attached files that no rule allows to be public are converted to Private
     # For files not attached to any doc type the file is just checked for availability on server and if not then deleted
 
     st_time = time.time()
@@ -20,12 +21,8 @@ def execute():
     time.sleep(1)
     sno = 1
     changes_done = 0
-    roset = frappe.get_single("Rohit Settings")
-    allowed_dt = []
     deleted_files_list = []
     deleted_files_count = 0
-    for d in roset.docs_with_pub_att:
-        allowed_dt.append(d.document_type)
     for file in public_file_list:
         # print(f"Checking {file.name}")
         fd = frappe.get_doc("File", file.name)
@@ -33,7 +30,7 @@ def execute():
         if file_available == 1:
             old_private = fd.is_private
             old_avail = fd.file_available_on_server
-            if fd.attached_to_doctype not in allowed_dt and fd.attached_to_doctype:
+            if fd.attached_to_doctype and not is_public_doctype(fd):
                 # print(f"{sno}. Processing {file.name} Attached to {fd.attached_to_doctype}: {fd.attached_to_name}")
                 if file_available == 1:
                     # frappe.db.set_value("File", fd.name, "file_available_on_server", 1)
