@@ -9,6 +9,7 @@
   "file_deletion_batch_size",
   "cb_file_deletion",
   "file_deletion_minutes",
+  "file_dry_run_minutes",
   "sb2",
   "max_days_to_keep_version",
   "auto_delete_from_version",
@@ -84,6 +85,14 @@
    "fieldname": "file_deletion_minutes",
    "fieldtype": "Int",
    "label": "Run Time per Night (Minutes)",
+   "non_negative": 1
+  },
+  {
+   "default": "10",
+   "description": "A dry run stops after this time and saves a partial list. Empty means 10.",
+   "fieldname": "file_dry_run_minutes",
+   "fieldtype": "Int",
+   "label": "Dry Run Minutes",
    "non_negative": 1
   },
   {
@@ -371,7 +380,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-26 21:00:00.000000",
+ "modified": "2026-11-26 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "Rohit Settings",

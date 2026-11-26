@@ -257,13 +257,26 @@ Example: delete the files of closed ToDos. Document Type `ToDo`, Delete After Da
 
 | Field | Meaning |
 |---|---|
-| Matching Files | All files that the rule would delete now |
+| Matching Files | The files that this run found for deletion |
 | Files in List | The files in the CSV, at most 20,000, oldest first |
+| Dry Run Coverage | Empty if the run checked all files. Else it says what the run did not check. |
 | Space Recovered | The disk space that the listed files free. A disk file that another record also uses is not counted. |
 | Dry Run List (CSV) | One row for each file |
 | First Files of the Dry Run | The first 100 rows |
 
 4. Click **Approve Deletion**, check the number of files and the space, and confirm.
+
+### Large rules
+
+A dry run stops at 20,000 listed files, or after **Dry Run Minutes** (Rohit Settings, section **File Deletion**, default 10). It saves the list found so far, and **Dry Run Coverage** starts with **Partial**.
+
+1. Approve the list, if you want to delete these files.
+2. Wait until the status is **Completed**. A new dry run removes the approval and the old list.
+3. Click **Dry Run Deletion** again. The run continues after the last checked file.
+
+After the newest file, the next run starts at the oldest file. A change that removes the approval also makes the next run start at the oldest file.
+
+The run pauses after each batch. It stops if the rule changes. The job timeout is **Dry Run Minutes** plus 10 minutes.
 
 ### Keep some files
 

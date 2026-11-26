@@ -126,6 +126,45 @@ class TestRuleDeletion(FrappeTestCase):
 		self.rule.save(ignore_permissions=True)
 		self.assertFalse(frappe.db.get_value(RULE, self.rule.name, "dry_run_status"))
 
+	def test_file_limit_stops_the_dry_run_and_the_next_run_continues(self):
+		first, second = self._old_file(self.todo), self._old_file(self.todo)
+		with patch.object(rule_deletion, "LIST_LIMIT", 1):
+			rule = self._dry_run()
+		self.assertIn("Partial", rule.dry_run_coverage)
+		self.assertIn(first.name, self._list_content(rule))
+		self.assertNotIn(second.name, self._list_content(rule))
+		rule = self._dry_run()
+		self.assertIn(second.name, self._list_content(rule))
+		self.assertNotIn(first.name, self._list_content(rule))
+		self.assertFalse(rule.dry_run_cursor)
+		self.assertIn(first.name, self._list_content(self._dry_run()))
+
+	def test_time_limit_stops_the_dry_run(self):
+		self._old_file(self.todo)
+		self._old_file(self.todo)
+		with patch.object(rule_deletion, "get_dry_run_minutes", return_value=0):
+			rule = self._dry_run()
+		self.assertEqual(rule.dry_run_status, "Ready")
+		self.assertIn("time limit", rule.dry_run_coverage)
+		self.assertTrue(rule.dry_run_cursor)
+
+	def test_rule_change_removes_the_cursor(self):
+		self._old_file(self.todo)
+		with patch.object(rule_deletion, "LIST_LIMIT", 1):
+			rule = self._dry_run()
+		rule.delete_after_days = 60
+		rule.save(ignore_permissions=True)
+		self.assertFalse(frappe.db.get_value(RULE, rule.name, "dry_run_cursor"))
+
+	def test_dry_run_stops_after_a_rule_change(self):
+		self._old_file(self.todo)
+		self._old_file(self.todo)
+		with patch.object(rule_deletion, "get_batch_size", return_value=1), \
+				patch.object(rule_deletion, "_is_running", return_value=False) as is_running:
+			rule = self._dry_run()
+		self.assertEqual(rule.dry_run_status, "Running")
+		self.assertEqual(is_running.call_count, 2)
+
 	def test_folder_rule_dry_run(self):
 		folder = frappe.get_doc({"doctype": "File", "is_folder": 1, "folder": "Home",
 			"file_name": MARK + frappe.generate_hash(length=8)}).insert(ignore_permissions=True)

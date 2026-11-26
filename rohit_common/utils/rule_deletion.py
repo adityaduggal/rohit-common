@@ -28,14 +28,19 @@ DEFAULT_RUN_MINUTES = 30
 # Keeps the CSV below the default site limit of 10 MB
 LIST_LIMIT = 20000
 PREVIEW_ROWS = 100
-DRY_RUN_TIMEOUT = 4 * 60 * 60
+DEFAULT_DRY_RUN_MINUTES = 10
+# The job timeout is this much longer than the time limit, to save the list
+TIMEOUT_MARGIN_MINUTES = 10
+# Gives the database to other users between two batches
+BATCH_PAUSE_SECONDS = 0.5
 ID_PREFIX = "id-"
 CSV_HEADER = ["File ID", "File Name", "Attached To DocType", "Attached To Name", "Folder",
 	"Created", "Size Bytes", "Space Recovered Bytes", "File URL"]
 APPROVAL_FIELDS = ("approved_by", "approved_on", "approved_files", "approved_size",
 	"approved_list", "approved_hash", "list_position", "deleted_files")
 STATE_FIELDS = ("dry_run_status", "dry_run_on", "dry_run_matching", "dry_run_files",
-	"dry_run_size", "dry_run_error", "dry_run_preview", "dry_run_list") + APPROVAL_FIELDS
+	"dry_run_size", "dry_run_error", "dry_run_preview", "dry_run_list", "dry_run_coverage",
+	"dry_run_cursor") + APPROVAL_FIELDS
 # Int columns cannot be NULL
 NUMBER_STATE_FIELDS = ("dry_run_matching", "dry_run_files", "approved_files", "list_position",
 	"deleted_files")
@@ -50,26 +55,27 @@ def start_dry_run(rule):
 	if not (doc.enabled and doc.delete_after_days):
 		frappe.throw(_("Enable the rule and set Delete After Days first."), title=_("No Deletion"))
 	if doc.dry_run_status in ("Queued", "Running") and \
-			(now_datetime() - get_datetime(doc.dry_run_on)).total_seconds() < DRY_RUN_TIMEOUT:
+			(now_datetime() - get_datetime(doc.dry_run_on)).total_seconds() < get_dry_run_timeout():
 		frappe.throw(_("A dry run of this rule is already running."), title=_("Dry Run Running"))
 	state = _empty_state()
+	# The run continues where a partial run stopped
+	del state["dry_run_cursor"]
 	state.update({"dry_run_status": "Queued", "dry_run_on": now_datetime(), "deletion_list": None})
 	doc.db_set(state)
 	frappe.enqueue("rohit_common.utils.rule_deletion.run_dry_run", queue="long",
-		timeout=DRY_RUN_TIMEOUT, enqueue_after_commit=True, rule_name=doc.name)
+		timeout=get_dry_run_timeout(), enqueue_after_commit=True, rule_name=doc.name)
 
 
 def run_dry_run(rule_name):
 	"""Background job. Reads only: no file is deleted."""
 	try:
-		_set_state(rule_name, {"dry_run_status": "Running"})
+		_set_state(rule_name, {"dry_run_status": "Running", "dry_run_on": now_datetime()})
 		frappe.db.commit()
-		rule = frappe.get_doc(RULE, rule_name)
-		matching, listed, errors = find_files_to_delete(rule)
-		# A change of the rule during the run removes the status
-		if frappe.db.get_value(RULE, rule_name, "dry_run_status") != "Running":
+		scan = DryRunScan(frappe.get_doc(RULE, rule_name))
+		scan.run()
+		if not _is_running(rule_name):
 			return
-		_save_dry_run(rule, matching, listed, errors)
+		_save_dry_run(scan)
 		frappe.db.commit()
 	except Exception as error:
 		frappe.db.rollback()
@@ -78,39 +84,87 @@ def run_dry_run(rule_name):
 		frappe.db.commit()
 
 
-def find_files_to_delete(rule):
-	"""Returns (number of matching files, the first LIST_LIMIT files, errors), oldest first."""
-	matching, listed, errors, start = 0, [], [], 0
-	batch_size = get_batch_size()
-	while True:
-		batch = get_old_files(rule, start=start, limit=batch_size)
+class DryRunScan:
+	"""
+	Lists the files that a rule would delete, oldest first. It stops at the time limit or at
+	LIST_LIMIT files. The next scan continues after the last checked file.
+	"""
+
+	def __init__(self, rule):
+		self.rule = rule
+		self.listed, self.errors = [], []
+		self.start_after = tuple(json.loads(rule.dry_run_cursor)) if rule.dry_run_cursor else None
+		self.last_checked = self.start_after
+		self.stop_reason = None
+
+	def run(self):
+		deadline = time.time() + get_dry_run_minutes() * 60
+		start, batch_size = 0, get_batch_size()
+		since = self.start_after and self.start_after[0]
+		while True:
+			batch = get_old_files(self.rule, start=start, limit=batch_size, since=since)
+			self.check_batch(batch, deadline)
+			if self.stop_reason or len(batch) < batch_size:
+				return
+			start += batch_size
+			# Ends the read transaction, so that a change of the rule is visible
+			frappe.db.commit()
+			if not _is_running(self.rule.name):
+				return
+			time.sleep(BATCH_PAUSE_SECONDS)
+
+	def check_batch(self, batch, deadline):
+		# Documents are kept for one batch only, to limit the memory
 		parents = {}
 		for file in batch:
-			try:
-				if is_due(rule, file, parents):
-					matching += 1
-					if len(listed) < LIST_LIMIT:
-						listed.append(file)
-			except Exception as error:
-				frappe.clear_messages()
-				errors.append(f"{file.name}: {cstr(error)}")
-		if len(batch) < batch_size:
-			return matching, listed, errors
-		start += batch_size
+			position = (cstr(file.creation), file.name)
+			if self.start_after and position <= self.start_after:
+				continue
+			self.check_file(file, parents)
+			self.last_checked = position
+			if len(self.listed) >= LIST_LIMIT:
+				self.stop_reason = _("file limit")
+			elif time.time() >= deadline:
+				self.stop_reason = _("time limit")
+			if self.stop_reason:
+				return
+
+	def check_file(self, file, parents):
+		try:
+			if is_due(self.rule, file, parents):
+				self.listed.append(file)
+		except Exception as error:
+			frappe.clear_messages()
+			self.errors.append(f"{file.name}: {cstr(error)}")
+
+	def get_cursor(self):
+		"""Where the next scan starts. None means at the oldest file."""
+		return json.dumps(self.last_checked) if self.stop_reason else None
+
+	def get_coverage(self):
+		"""Says which files the scan did not check. None means it checked all files."""
+		if self.stop_reason:
+			return _("Partial: stopped at the {0}, at a file created on {1}. Run again to continue.").format(
+				self.stop_reason, self.last_checked[0][:10])
+		if self.start_after:
+			return _("Checked only files created from {0}. The next run starts at the oldest file.").format(
+				self.start_after[0][:10])
+		return None
 
 
-def get_old_files(rule, start=0, limit=None, names=None):
+def get_old_files(rule, start=0, limit=None, names=None, since=None):
 	"""Files that are old enough and in the reach of the rule. Archive files are never listed."""
-	filters = {"is_folder": 0, "important_document_for_archive": 0,
-		"creation": ["<=", add_days(now_datetime(), -rule.delete_after_days)]}
+	filters = [["is_folder", "=", 0], ["important_document_for_archive", "=", 0],
+		["creation", "<=", add_days(now_datetime(), -rule.delete_after_days)]]
 	if rule.apply_to == "Folder":
-		filters["attached_to_doctype"] = ["is", "not set"]
 		# LIKE can also match other folders. get_folder_rule decides for each file.
-		filters["folder"] = ["like", rule.folder + "%"]
+		filters += [["attached_to_doctype", "is", "not set"], ["folder", "like", rule.folder + "%"]]
 	else:
-		filters.update({"attached_to_doctype": rule.document_type, "attached_to_name": ["is", "set"]})
+		filters += [["attached_to_doctype", "=", rule.document_type], ["attached_to_name", "is", "set"]]
 	if names is not None:
-		filters["name"] = ["in", names]
+		filters.append(["name", "in", names])
+	if since:
+		filters.append(["creation", ">=", since])
 	return frappe.get_all("File", filters=filters,
 		fields=["name", "file_name", "file_url", "file_size", "folder", "attached_to_doctype",
 			"attached_to_name", "creation"],
@@ -256,12 +310,28 @@ def get_run_minutes():
 		or DEFAULT_RUN_MINUTES
 
 
+def get_dry_run_minutes():
+	return cint(frappe.db.get_single_value("Rohit Settings", "file_dry_run_minutes")) \
+		or DEFAULT_DRY_RUN_MINUTES
+
+
+def get_dry_run_timeout():
+	"""Seconds. A dry run that is older than this is dead."""
+	return (get_dry_run_minutes() + TIMEOUT_MARGIN_MINUTES) * 60
+
+
 def format_size(size):
 	return "{0:.2f} MB ({1} bytes)".format(size / 1048576, size)
 
 
-def _save_dry_run(rule, matching, listed, errors):
-	rows = _csv_rows(listed)
+def _is_running(rule_name):
+	"""A change of the rule during a dry run removes the status."""
+	return frappe.db.get_value(RULE, rule_name, "dry_run_status") == "Running"
+
+
+def _save_dry_run(scan):
+	rule, errors = scan.rule, scan.errors
+	rows = _csv_rows(scan.listed)
 	list_file = frappe.get_doc({
 		"doctype": "File",
 		"file_name": "{0}-dry-run-{1}.csv".format(rule.name, now_datetime().strftime("%Y%m%d-%H%M%S")),
@@ -274,8 +344,10 @@ def _save_dry_run(rule, matching, listed, errors):
 	_set_state(rule.name, {
 		"dry_run_status": "Ready",
 		"dry_run_on": now_datetime(),
-		"dry_run_matching": matching,
-		"dry_run_files": len(listed),
+		"dry_run_matching": len(scan.listed),
+		"dry_run_files": len(scan.listed),
+		"dry_run_coverage": scan.get_coverage(),
+		"dry_run_cursor": scan.get_cursor(),
 		"dry_run_size": format_size(sum(row[7] for row in rows)),
 		"dry_run_error": "\n".join([f"{len(errors)} files skipped"] + errors[:5]) if errors else None,
 		"dry_run_preview": json.dumps([CSV_HEADER] + rows[:PREVIEW_ROWS], default=str),
