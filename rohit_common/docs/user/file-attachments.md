@@ -21,6 +21,7 @@ Search for **File Attachment Rule** in the desk, and click **New**.
 | Max File Size | In bytes. See File size limit. |
 | Condition | A Python expression. Empty means all. |
 | Specs | The allowed files. With no rows, any file name is allowed. |
+| Allow Referenced Files, Referenced From | Files from other documents can keep their names. See Referenced files. |
 | Allow Public Files | Users with a listed role can create public files. |
 | Roles Allowed to Create Public Files | With no rows, no user can create a public file. |
 | Delete After Days | A weekly job deletes files after this number of days. `0` means never. Minimum 30. |
@@ -101,6 +102,39 @@ The name must match exactly, also in upper and lower case. A `/` in a field valu
 
 1. **Upload.** A file that no spec accepts is rejected. A public file for a **Private Only** spec is rejected. A file that is too large is rejected.
 2. **Submit.** All attached files are checked again, including Min Count and Max Count.
+
+## Referenced files
+
+A user can attach a file that is already in the system: click **Attach**, then **Library**, and select the file. For example, a drawing on a Quotation is also attached to the Sales Order. The file on disk is not copied. The new attachment follows the rule of the **new** document.
+
+The name of such a file often does not match the Name Pattern. To accept it, set these fields on the rule of the new document:
+
+| Field | Value |
+|---|---|
+| Allow Referenced Files | Yes |
+| Referenced From | The DocTypes that the files can come from, for example `Quotation`. At least one is required. |
+
+A file is a referenced file if the same file was attached earlier to another document of a DocType in **Referenced From**.
+
+| Check | Referenced file |
+|---|---|
+| Name Pattern | Not checked |
+| Allowed Extensions | Checked. The first spec row with this extension applies. |
+| Private Only, Max File Size, public files | Checked |
+| Min Count, Max Count | Not counted, if the name does not match a Name Pattern |
+
+If the name matches a Name Pattern, the file counts as a normal file.
+
+Example: rule for Sales Order with one spec (Label `Order Drawing`, Name Pattern `{name}`, extension `pdf`, Min 0), Allow Referenced Files, Referenced From `Quotation`.
+
+| Action on a Sales Order | Result |
+|---|---|
+| Library: `QTN-001-drawing.pdf` from a Quotation | Accepted |
+| Library: `QTN-001-drawing.dwg` from a Quotation | Rejected: the extension is not allowed |
+| Library: a PDF from a Purchase Order | Rejected: Wrong Attachment Name |
+| Upload a new file `drawing.pdf` | Rejected: Wrong Attachment Name |
+
+An upload with exactly the same content as a file in Referenced From is also a referenced file, because the system stores it once.
 
 ## File size limit
 

@@ -19,6 +19,10 @@
   "condition",
   "sb_specs",
   "specs",
+  "sb_reference",
+  "allow_referenced_files",
+  "cb_reference",
+  "referenced_doctypes",
   "sb_public",
   "allow_public",
   "roles",
@@ -124,6 +128,31 @@
    "options": "File Attachment Rule Spec"
   },
   {
+   "depends_on": "eval:doc.apply_to != 'Folder'",
+   "fieldname": "sb_reference",
+   "fieldtype": "Section Break",
+   "label": "Referenced Files"
+  },
+  {
+   "description": "A file from the Library that is attached to another document can keep its name.",
+   "fieldname": "allow_referenced_files",
+   "fieldtype": "Check",
+   "label": "Allow Referenced Files"
+  },
+  {
+   "fieldname": "cb_reference",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "allow_referenced_files",
+   "description": "The DocTypes whose files can be referenced.",
+   "fieldname": "referenced_doctypes",
+   "fieldtype": "Table MultiSelect",
+   "label": "Referenced From",
+   "mandatory_depends_on": "allow_referenced_files",
+   "options": "Global Search DocType"
+  },
+  {
    "fieldname": "sb_public",
    "fieldtype": "Section Break",
    "label": "Public Files and Auto Deletion"
@@ -160,7 +189,7 @@
   }
  ],
  "links": [],
- "modified": "2026-11-26 15:00:00.000000",
+ "modified": "2026-11-26 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "File Attachment Rule",

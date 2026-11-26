@@ -26,6 +26,7 @@ class FileAttachmentRule(Document):
 		self.validate_title()
 		self.validate_sizes()
 		self.validate_specs()
+		self.validate_references()
 		self.validate_deletion()
 		for fieldname in ("condition", "deletion_condition"):
 			self.validate_condition(fieldname)
@@ -103,6 +104,15 @@ class FileAttachmentRule(Document):
 					_("Row {0}: Min Count {1} and Max Count {2} are not a valid range.").format(
 						row.idx, row.min_count, row.max_count),
 					title=_("Wrong File Count"))
+
+	def validate_references(self):
+		if self.apply_to == "Folder":
+			self.allow_referenced_files = 0
+		if not self.allow_referenced_files:
+			self.set("referenced_doctypes", [])
+		elif not self.referenced_doctypes:
+			frappe.throw(_("Select at least one DocType in Referenced From."),
+				title=_("Missing Referenced From"))
 
 	def validate_deletion(self):
 		days = cint(self.delete_after_days)

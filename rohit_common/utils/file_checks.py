@@ -32,6 +32,10 @@ def check_upload(file_doc, file_name, rule, subject, is_private):
 		if _is_amendment_copy(file_doc, subject):
 			return
 		spec = match_spec(rule, file_name, subject, file_doc.content_hash)
+		# No creation: every existing File is older than the new one
+		new_file = frappe._dict(file_url=file_doc.file_url)
+		if not spec and get_referenced_urls(rule, [new_file], subject):
+			spec = match_spec(rule, file_name, subject, any_name=True)
 		if not spec:
 			_throw_wrong_name(rule, file_name, subject)
 		if spec.private_only and not is_private:
@@ -47,20 +51,27 @@ def check_attachments(doc):
 	files = frappe.get_all(
 		"File",
 		filters={"attached_to_doctype": doc.doctype, "attached_to_name": doc.name, "is_folder": 0},
-		fields=["file_name", "file_url", "content_hash", "is_private", "file_size"],
+		fields=["file_name", "file_url", "content_hash", "is_private", "file_size", "creation"],
 	)
+	for file in files:
+		file.file_name = file.file_name or cstr(file.file_url).split("/")[-1]
+		file.spec = match_spec(rule, file.file_name, doc, file.content_hash) if rule.specs else None
+	unmatched = [file for file in files if rule.specs and not file.spec]
+	referenced = get_referenced_urls(rule, unmatched, doc)
 	counts = {}
 	for file in files:
-		file_name = file.file_name or cstr(file.file_url).split("/")[-1]
-		spec = None
+		spec = file.spec
 		if rule.specs:
-			spec = match_spec(rule, file_name, doc, file.content_hash)
+			if spec:
+				# A referenced file with a wrong name does not count for Min and Max Count
+				counts[spec.idx] = counts.get(spec.idx, 0) + 1
+			elif file.file_url in referenced:
+				spec = match_spec(rule, file.file_name, doc, any_name=True)
 			if not spec:
-				_throw_wrong_name(rule, file_name, doc)
+				_throw_wrong_name(rule, file.file_name, doc)
 			if spec.private_only and not file.is_private:
-				_throw_not_private(rule, file_name)
-			counts[spec.idx] = counts.get(spec.idx, 0) + 1
-		check_size(rule, spec, file_name, file.file_size)
+				_throw_not_private(rule, file.file_name)
+		check_size(rule, spec, file.file_name, file.file_size)
 	_check_counts(rule, counts, doc)
 
 
@@ -68,13 +79,47 @@ def before_submit(doc, method=None):
 	check_attachments(doc)
 
 
-def match_spec(rule, file_name, doc, content_hash=None):
-	"""Returns the first spec of the rule that accepts file_name, else None."""
+def match_spec(rule, file_name, doc, content_hash=None, any_name=False):
+	"""
+	Returns the first spec of the rule that accepts file_name, else None. With any_name, only
+	the extension counts.
+	"""
 	candidates = _original_names(file_name, content_hash)
 	for spec in rule.specs:
-		if any(_spec_accepts(spec, candidate, doc) for candidate in candidates):
+		if any(_spec_accepts(spec, candidate, doc, any_name) for candidate in candidates):
 			return spec
 	return None
+
+
+def get_referenced_urls(rule, files, doc):
+	"""
+	Returns the file_url of each File that was first attached to another document of a DocType
+	in Referenced From.
+	"""
+	urls = [file.file_url for file in files if file.file_url]
+	if not (rule.allow_referenced_files and urls):
+		return set()
+	sources = frappe.get_all(
+		"File",
+		filters={
+			"file_url": ["in", urls],
+			"attached_to_doctype": ["in", [row.document_type for row in rule.referenced_doctypes]],
+			"attached_to_name": ["is", "set"],
+		},
+		fields=["file_url", "attached_to_doctype", "attached_to_name", "creation"],
+	)
+	if not sources:
+		return set()
+	# The files of this document and of the documents that it amends are not references
+	own_names = _document_names(doc)
+	return {
+		file.file_url
+		for file in files
+		for source in sources
+		if source.file_url == file.file_url
+		and not (source.attached_to_doctype == doc.doctype and source.attached_to_name in own_names)
+		and (not file.creation or source.creation < file.creation)
+	}
 
 
 def check_size(rule, spec, file_name, size):
@@ -115,7 +160,7 @@ def _original_names(file_name, content_hash):
 	return names
 
 
-def _spec_accepts(spec, file_name, doc):
+def _spec_accepts(spec, file_name, doc, any_name=False):
 	stem = os.path.splitext(file_name)[0]
 	extensions = get_extensions(spec)
 	if extensions:
@@ -126,7 +171,7 @@ def _spec_accepts(spec, file_name, doc):
 				break
 		else:
 			return False
-	return not spec.name_pattern or stem in _expected_names(spec, doc)
+	return any_name or not spec.name_pattern or stem in _expected_names(spec, doc)
 
 
 def _expected_names(spec, doc):

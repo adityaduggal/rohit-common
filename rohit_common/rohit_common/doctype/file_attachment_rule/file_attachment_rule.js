@@ -6,6 +6,9 @@ frappe.ui.form.on('File Attachment Rule', {
 		frm.set_query('document_type', function () {
 			return { filters: { istable: 0, name: ['!=', 'File'] } };
 		});
+		frm.set_query('referenced_doctypes', function () {
+			return { filters: { istable: 0, name: ['!=', 'File'] } };
+		});
 		frm.set_query('folder', function () {
 			return { filters: { is_folder: 1 } };
 		});

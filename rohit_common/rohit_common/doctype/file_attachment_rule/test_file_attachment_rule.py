@@ -318,6 +318,53 @@ class TestFileAttachmentRule(FrappeTestCase):
 			"folder": folder, "is_private": 1, "content": frappe.generate_hash()}).insert(
 				ignore_permissions=True)
 
+	def test_referenced_file_keeps_its_name(self):
+		source = self._source_file("quotation-drawing.pdf")
+		self._rule(allow_referenced_files=1, referenced_doctypes=[{"document_type": "ToDo"}],
+			specs=[{"name_pattern": "{name}", "allowed_extensions": "pdf", "min_count": 1}])
+		self._reference(source)
+		# The referenced file does not count for Min Count
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			before_submit(self.todo)
+		self.assertIn("at least 1", str(ctx.exception))
+		self._attach(self.todo.name + ".pdf")
+		before_submit(self.todo)
+
+	def test_referenced_file_needs_an_allowed_source(self):
+		source = self._source_file("quotation-drawing.pdf")
+		self._rule(allow_referenced_files=1, referenced_doctypes=[{"document_type": "Note"}])
+		with self.assertRaises(frappe.ValidationError):
+			self._reference(source)
+
+	def test_referenced_file_needs_the_option(self):
+		source = self._source_file("quotation-drawing.pdf")
+		self._rule()
+		with self.assertRaises(frappe.ValidationError):
+			self._reference(source)
+
+	def test_referenced_file_needs_an_allowed_extension(self):
+		source = self._source_file("quotation-drawing.txt")
+		self._rule(allow_referenced_files=1, referenced_doctypes=[{"document_type": "ToDo"}])
+		with self.assertRaises(frappe.ValidationError):
+			self._reference(source)
+
+	def test_referenced_files_need_a_source_doctype(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._rule(allow_referenced_files=1)
+
+	def _source_file(self, file_name):
+		"""A file of another document, attached before the rule exists."""
+		other = frappe.get_doc({"doctype": "ToDo", "description": MARK}).insert(ignore_permissions=True)
+		return frappe.get_doc({"doctype": "File", "file_name": file_name, "is_private": 1,
+			"content": frappe.generate_hash(), "attached_to_doctype": "ToDo",
+			"attached_to_name": other.name}).insert(ignore_permissions=True)
+
+	def _reference(self, source):
+		"""What the Library button sends: only the file_url."""
+		return frappe.get_doc({"doctype": "File", "file_url": source.file_url, "folder": "Home",
+			"attached_to_doctype": "ToDo", "attached_to_name": self.todo.name}).insert(
+				ignore_permissions=True)
+
 	def test_guide_sections_are_collapsible_and_linked_sections_exist(self):
 		html = get_file_attachment_guide()
 		for section in ("how-to-write-python-conditions", "allowed-files-specs", "file-size-limit",
