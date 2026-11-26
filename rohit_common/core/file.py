@@ -93,7 +93,21 @@ def on_trash(doc, method):
 
 def before_insert(doc, method):
     validate_folder(doc)
-    check_public_allowed(doc)
+    try:
+        check_public_allowed(doc)
+    except Exception:
+        keep_shared_content(doc)
+        raise
+
+
+def keep_shared_content(doc):
+    """
+    The rollback of a rejected File deletes its file from disk. Frappe does not see other
+    Files with the same content here, because the new File has no name yet.
+    """
+    observers = getattr(frappe.local, "rollback_observers", [])
+    if doc.file_url and doc in observers and frappe.db.exists("File", {"file_url": doc.file_url}):
+        observers.remove(doc)
 
 
 def validate(doc, method):
@@ -218,6 +232,9 @@ def get_file_name(doc):
 def check_public_allowed(doc):
     # Public files are allowed only for roles in roles_allow_pub_att and, when attached to a
     # DocType, only for DocTypes in docs_with_pub_att. Anything else must be private.
+    # A folder has no content, so any user can create one.
+    if doc.is_folder:
+        return
     doc_allowed, role_allowed = get_public_allowed(doc)
     if doc_allowed == 1 and role_allowed == 1:
         return

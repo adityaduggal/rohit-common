@@ -84,13 +84,11 @@ class TestFileHooks(unittest.TestCase):
 			self.assertFalse(custom_file_permissions(doc, "read", TEST_USER))
 
 	def test_attached_file_checks_the_passed_user(self):
-		todo = frappe.get_doc({"doctype": "ToDo", "description": "test file perm"}).insert(
-			ignore_permissions=True)
-		doc = self._private_file(attached_to_doctype="ToDo", attached_to_name=todo.name)
-		# The session user is Administrator, but the test user cannot read the ToDo
+		# Only System Manager can read Rohit Settings. A site can change the ToDo permissions.
+		doc = self._private_file(attached_to_doctype="Rohit Settings", attached_to_name="Rohit Settings")
+		# The session user is Administrator, but the test user cannot read the document
 		self.assertFalse(custom_file_permissions(doc, "read", TEST_USER))
 		self.assertTrue(custom_file_permissions(doc, "read", "Administrator"))
-		frappe.delete_doc("ToDo", todo.name, force=1, ignore_permissions=True)
 
 
 class TestPublicFileConversion(unittest.TestCase):
