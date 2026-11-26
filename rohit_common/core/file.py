@@ -12,7 +12,7 @@ from frappe.utils import get_site_base_path, cstr
 from frappe.core.doctype.file.file import File, get_content_hash
 from rohit_common.utils.rohit_common_utils import check_system_manager
 from rohit_common.utils.file_checks import check_upload
-from rohit_common.utils.file_rules import get_attached_rule, get_file_rule, get_folder_rule, get_rule_label
+from rohit_common.utils.file_rules import get_attached_rule, get_file_rule, get_folder_rule, get_rule_label, get_rule_link
 from rohit_common.utils.guide_utils import guide_link
 from pathlib import Path
 
@@ -136,7 +136,7 @@ def check_moved_file(doc):
         return
     if not (doc.is_private or rule.allow_public):
         frappe.throw(
-            _("{0}: {1} does not allow public files.").format(doc.file_name, get_rule_label(rule))
+            _("{0}: {1} does not allow public files.").format(doc.file_name, get_rule_link(rule))
             + guide_link("public-files"), title=_("Public File Not Allowed"))
     check_upload(doc, doc.file_name, rule, get_file_rule(doc)[1], doc.is_private)
 

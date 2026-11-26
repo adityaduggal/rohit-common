@@ -121,6 +121,14 @@ class TestFileAttachmentRule(FrappeTestCase):
 			self._attach("free name.pdf")
 		self.assertIn(self.todo.name + "-2D", str(ctx.exception))
 
+	def test_wrong_name_error_links_the_rule_and_a_new_rule(self):
+		rule = self._rule()
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			self._attach("free name.pdf")
+		message = str(ctx.exception)
+		self.assertIn("/app/file-attachment-rule/{}\">{}".format(rule.name, rule.name), message)
+		self.assertIn("/app/file-attachment-rule/new-file-attachment-rule-1", message)
+
 	def test_upload_accepts_url_only_file(self):
 		self._rule()
 		first = self._attach(self.todo.name + "-2D.pdf")

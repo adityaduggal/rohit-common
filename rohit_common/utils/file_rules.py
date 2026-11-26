@@ -8,7 +8,7 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import cstr, escape_html, getdate
+from frappe.utils import cstr, escape_html, get_link_to_form, getdate
 
 from rohit_common.utils.guide_utils import guide_link
 
@@ -131,6 +131,29 @@ def explain_condition_error(code, error, fieldnames):
 def get_rule_label(rule):
 	"""For example: FAR-001 (Drawing Files)"""
 	return "{0} ({1})".format(rule.name, rule.title)
+
+
+def get_rule_link(rule):
+	"""The label as safe HTML. It is a link for a user who can read the rule."""
+	label = escape_html(get_rule_label(rule))
+	if not frappe.has_permission(RULE, "read"):
+		return label
+	return get_link_to_form(RULE, rule.name, label)
+
+
+def get_rule_advice(rule):
+	"""Says how to get a rule that accepts the file, as safe HTML. Folder rules get no advice."""
+	if rule.apply_to == "Folder":
+		return ""
+	if frappe.has_permission(RULE, "create"):
+		new_rule = get_link_to_form(RULE, "new-file-attachment-rule-1", _("make a new rule"))
+		advice = _("If this rule is wrong for this document, change it or {0}.").format(new_rule)
+	else:
+		advice = _("If this rule is wrong for this document, ask a System Manager to change it or "
+			"to make a new rule.")
+	if frappe.get_meta(rule.document_type).is_submittable:
+		advice += " " + _("You cannot submit the document until its files meet a rule.")
+	return "<p>{0}</p>".format(advice)
 
 
 def clear_rule_cache():

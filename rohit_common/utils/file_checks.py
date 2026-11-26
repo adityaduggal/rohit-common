@@ -12,7 +12,7 @@ from frappe import _
 from frappe.core.doctype.file.file import get_max_file_size
 from frappe.utils import cint, cstr, escape_html
 
-from rohit_common.utils.file_rules import get_matching_rule, get_rule_label
+from rohit_common.utils.file_rules import get_matching_rule, get_rule_advice, get_rule_link
 from rohit_common.utils.guide_utils import guide_link
 
 # A field name starts with a letter, so a regex quantifier such as \d{2} is not a placeholder
@@ -133,7 +133,7 @@ def check_size(rule, spec, file_name, size):
 	if cint(size) > limit:
 		frappe.throw(
 			_("File {0} has {1} bytes. {2} allows {3} bytes.{4}").format(
-				escape_html(file_name), size, escape_html(get_rule_label(rule)), limit,
+				escape_html(file_name), size, get_rule_link(rule), limit,
 				guide_link(SIZE_SECTION)),
 			title=_("File Too Large"))
 
@@ -245,15 +245,16 @@ def _throw_wrong_name(rule, file_name, doc):
 	expected = "<br>".join(_describe(spec, doc) for spec in rule.specs)
 	frappe.throw(
 		_("File {0} does not match {1}. Expected one of:<br>{2}").format(
-			escape_html(file_name), escape_html(get_rule_label(rule)), expected)
-		+ guide_link(SPEC_SECTION),
+			escape_html(file_name), get_rule_link(rule), expected)
+		+ get_rule_advice(rule) + guide_link(SPEC_SECTION),
 		title=_("Wrong Attachment Name"))
 
 
 def _throw_not_private(rule, file_name):
 	frappe.throw(
 		_("File {0} must be private ({1}).").format(
-			escape_html(file_name), escape_html(get_rule_label(rule))) + guide_link(SPEC_SECTION),
+			escape_html(file_name), get_rule_link(rule))
+		+ get_rule_advice(rule) + guide_link(SPEC_SECTION),
 		title=_("Attachment Must Be Private"))
 
 
