@@ -28,7 +28,28 @@
   "roles",
   "cb_deletion",
   "delete_after_days",
-  "deletion_condition"
+  "deletion_condition",
+  "sb_dry_run",
+  "dry_run_status",
+  "dry_run_on",
+  "dry_run_matching",
+  "dry_run_files",
+  "dry_run_size",
+  "dry_run_error",
+  "cb_dry_run",
+  "dry_run_list",
+  "deletion_list",
+  "approved_by",
+  "approved_on",
+  "approved_files",
+  "approved_size",
+  "deleted_files",
+  "list_position",
+  "approved_list",
+  "approved_hash",
+  "dry_run_preview",
+  "sb_preview",
+  "preview_html"
  ],
  "fields": [
   {
@@ -186,10 +207,161 @@
    "fieldtype": "Code",
    "label": "Deletion Condition",
    "options": "Python"
+  },
+  {
+   "depends_on": "eval:doc.delete_after_days > 0",
+   "fieldname": "sb_dry_run",
+   "fieldtype": "Section Break",
+   "label": "Dry Run and Approval"
+  },
+  {
+   "fieldname": "dry_run_status",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Dry Run Status",
+   "no_copy": 1,
+   "options": "\nQueued\nRunning\nReady\nApproved\nCompleted\nFailed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dry_run_on",
+   "fieldtype": "Datetime",
+   "label": "Dry Run On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "dry_run_matching",
+   "fieldtype": "Int",
+   "label": "Matching Files",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "dry_run_files",
+   "fieldtype": "Int",
+   "label": "Files in List",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "dry_run_size",
+   "fieldtype": "Data",
+   "label": "Space Recovered",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "depends_on": "dry_run_error",
+   "fieldname": "dry_run_error",
+   "fieldtype": "Small Text",
+   "label": "Dry Run Errors",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_dry_run",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "dry_run_list",
+   "fieldname": "dry_run_list",
+   "fieldtype": "Attach",
+   "label": "Dry Run List (CSV)",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "depends_on": "dry_run_list",
+   "description": "Optional. To keep files, remove their rows from the Dry Run List and attach the CSV here. Then approve.",
+   "fieldname": "deletion_list",
+   "fieldtype": "Attach",
+   "label": "Edited List (CSV)",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved By",
+   "no_copy": 1,
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_on",
+   "fieldtype": "Datetime",
+   "label": "Approved On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_files",
+   "fieldtype": "Int",
+   "label": "Approved Files",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_size",
+   "fieldtype": "Data",
+   "label": "Approved Space",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "deleted_files",
+   "fieldtype": "Int",
+   "label": "Deleted Files",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "list_position",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "List Position",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_list",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Approved List",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Approved Hash",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "dry_run_preview",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Dry Run Preview Data",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "depends_on": "dry_run_list",
+   "fieldname": "sb_preview",
+   "fieldtype": "Section Break",
+   "label": "First Files of the Dry Run"
+  },
+  {
+   "fieldname": "preview_html",
+   "fieldtype": "HTML",
+   "label": "Preview"
   }
  ],
  "links": [],
- "modified": "2026-11-26 18:00:00.000000",
+ "modified": "2026-11-26 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "File Attachment Rule",

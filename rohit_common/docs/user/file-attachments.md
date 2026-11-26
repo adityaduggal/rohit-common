@@ -24,7 +24,7 @@ Search for **File Attachment Rule** in the desk, and click **New**.
 | Allow Referenced Files, Referenced From | Files from other documents can keep their names. See Referenced files. |
 | Allow Public Files | Users with a listed role can create public files. |
 | Roles Allowed to Create Public Files | With no rows, no user can create a public file. |
-| Delete After Days | A weekly job deletes files after this number of days. `0` means never. Minimum 30. |
+| Delete After Days | Files this old can be deleted, after a dry run and an approval. `0` means never. Minimum 30. |
 | Deletion Condition | A Python expression. True means **delete**. |
 
 ### Rule names
@@ -181,13 +181,58 @@ If a public upload is not allowed, the user sees **Public File Not Allowed**. At
 
 ## Auto deletion
 
-Set **Delete After Days** on a rule. A weekly job deletes the files that are this old or older, if the rule is the one that matches the document or the file.
+Set **Delete After Days** on a rule to delete files that are this old or older. A **Deletion Condition** limits this to the documents or files where it is true. Files marked as **Important Document for Archive** are never deleted.
 
-- With a **Deletion Condition**, files are deleted only if it is true.
-- Files marked as **Important Document for Archive** are never deleted.
-- If the condition fails with an error, the files are kept and an Error Log is written.
+**No file is deleted until a System Manager approves a list of files.** See Dry run and approval.
 
 Example: delete the files of closed ToDos. Document Type `ToDo`, Delete After Days `90`, Deletion Condition `doc.status in ("Closed", "Cancelled")`.
+
+## Dry run and approval
+
+1. Save the rule. It must be enabled and have **Delete After Days**.
+2. Click **Dry Run Deletion**. The run works in the background and deletes nothing. Reload the rule to see the result.
+3. Check the result:
+
+| Field | Meaning |
+|---|---|
+| Matching Files | All files that the rule would delete now |
+| Files in List | The files in the CSV, at most 20,000, oldest first |
+| Space Recovered | The disk space that the listed files free. A disk file that another record also uses is not counted. |
+| Dry Run List (CSV) | One row for each file |
+| First Files of the Dry Run | The first 100 rows |
+
+4. Click **Approve Deletion**, check the number of files and the space, and confirm.
+
+### Keep some files
+
+1. Download the CSV from **Dry Run List**.
+2. Delete the rows of the files that you want to keep.
+3. Save the file as CSV with commas. Do not change the first row or the **File ID** column.
+4. Attach the edited file in **Edited List**, and save the rule.
+5. Click **Approve Deletion**.
+
+With an **Edited List**, only its files are approved. Without it, all files of the Dry Run List are approved.
+
+You can only remove rows. A file that was not in the dry run is refused. If you change the list after the approval, approve it again.
+
+A removed file is kept in this run. The next dry run lists it again. To keep a file for ever, mark it as **Important Document for Archive**.
+
+### The nightly deletion
+
+- A job starts at 3:00 and deletes only the approved files, in batches.
+- It stops after the run time and goes on the next night. A large first list can need several nights.
+- **Rohit Settings**, section **File Deletion**, sets the batch size (default 500) and the run time (default 30 minutes).
+- Each file is checked again before it is deleted. It is kept if the rule no longer matches, the condition is no longer true, or it is now an archive file.
+- When the list is finished, the status is **Completed**. Files that become old later need a new dry run and approval.
+
+### When the approval is removed
+
+A change to a rule can change which files other rules delete. The approval and the dry run are removed from all rules of the same DocType (for a folder rule: all folder rules) when one of these happens:
+
+- A rule is created or deleted.
+- Apply To, Document Type, Folder, Include Subfolders, Enabled, Priority, Valid From, Condition, Delete After Days or Deletion Condition changes.
+
+A change of the Title, the specs or the public settings keeps the approval.
 
 ## Folder rules
 
@@ -289,6 +334,8 @@ If a condition fails for a document, the upload or submit stops with **Wrong Att
 | Missing Value for Attachment Name | Set the field, save the document, then attach the file. |
 | Public File Not Allowed | Attach the file as a private file, or change the rule. |
 | Wrong Attachment Rule Condition | A System Manager must correct the rule. |
+| Wrong Deletion List | Attach the dry run CSV, with rows removed only. |
+| No Deletion List | Run a new dry run. |
 
 ## Limits
 

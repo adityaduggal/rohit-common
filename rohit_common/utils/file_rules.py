@@ -133,15 +133,6 @@ def get_rule_label(rule):
 	return "{0} ({1})".format(rule.name, rule.title)
 
 
-def get_deletion_rules():
-	"""Returns the enabled rules that delete files."""
-	if not _has_rule_table():
-		return []
-	return frappe.get_all(
-		RULE, filters={"enabled": 1, "delete_after_days": [">", 0]},
-		fields=["apply_to", "document_type", "folder", "include_subfolders", "delete_after_days"])
-
-
 def clear_rule_cache():
 	frappe.cache().delete_value(CACHE_KEY)
 

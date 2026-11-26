@@ -200,6 +200,8 @@ scheduler_events = {
             "rohit_common.rohit_common.scheduled_tasks.auto_update_gstin_status.enqueue_gstin_update"
             # Runs everyday at 2:10 AM
         ],
+        # Deletes the approved files of File Attachment Rules, at the time of lowest load
+        "0 3 * * *": ["rohit_common.utils.rule_deletion.enqueue_nightly_deletion"],
         # Runs every 15 mins below jobs
         "*/15 * * * *": [
             "rohit_common.rohit_common.scheduled_tasks.auto_einvoice_tasks.enq_inv_sub",

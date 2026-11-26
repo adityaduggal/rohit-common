@@ -15,6 +15,7 @@ from frappe.utils import cint, escape_html
 
 from rohit_common.utils.file_checks import PLACEHOLDER_RE
 from rohit_common.utils.file_rules import clear_rule_cache, explain_condition_error, throw_condition_error
+from rohit_common.utils.rule_deletion import has_matching_change, protect_state, reset_approvals
 
 MIN_DAYS_TO_KEEP = 30
 TITLE_RE = re.compile(r"^[A-Za-z0-9 _-]{3,50}$")
@@ -30,12 +31,16 @@ class FileAttachmentRule(Document):
 		self.validate_deletion()
 		for fieldname in ("condition", "deletion_condition"):
 			self.validate_condition(fieldname)
+		protect_state(self)
 
 	def on_update(self):
 		clear_rule_cache()
+		if has_matching_change(self):
+			reset_approvals(self)
 
 	def after_delete(self):
 		clear_rule_cache()
+		reset_approvals(self)
 
 	def validate_target(self):
 		if self.apply_to == "Folder":
@@ -46,10 +51,10 @@ class FileAttachmentRule(Document):
 		self.folder = None
 		if not self.document_type:
 			frappe.throw(_("Document Type is mandatory."), title=_("Wrong Document Type"))
-		if frappe.get_meta(self.document_type).istable or self.document_type == "File":
+		if frappe.get_meta(self.document_type).istable or self.document_type in ("File", self.doctype):
 			frappe.throw(
-				_("Document Type {0} cannot have attachment rules. Child tables and File are not "
-					"allowed. Use a folder rule for files in folders.").format(self.document_type),
+				_("Document Type {0} cannot have attachment rules. Child tables, File and File "
+					"Attachment Rule are not allowed. Use a folder rule for files in folders.").format(self.document_type),
 				title=_("Wrong Document Type"))
 
 	def validate_title(self):

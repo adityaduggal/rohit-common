@@ -5,6 +5,10 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
+  "sb_file_deletion",
+  "file_deletion_batch_size",
+  "cb_file_deletion",
+  "file_deletion_minutes",
   "sb2",
   "max_days_to_keep_version",
   "auto_delete_from_version",
@@ -56,6 +60,32 @@
   "whitebooks_eway_sandbox_client_secret"
  ],
  "fields": [
+  {
+   "collapsible": 1,
+   "fieldname": "sb_file_deletion",
+   "fieldtype": "Section Break",
+   "label": "File Deletion"
+  },
+  {
+   "default": "500",
+   "description": "Files in one batch of the dry run and the nightly deletion. Empty means 500.",
+   "fieldname": "file_deletion_batch_size",
+   "fieldtype": "Int",
+   "label": "Batch Size",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "cb_file_deletion",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "30",
+   "description": "The 3:00 job stops after this time and goes on the next night. Empty means 30.",
+   "fieldname": "file_deletion_minutes",
+   "fieldtype": "Int",
+   "label": "Run Time per Night (Minutes)",
+   "non_negative": 1
+  },
   {
    "collapsible": 1,
    "fieldname": "sb2",
@@ -341,7 +371,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-26 15:00:00.000000",
+ "modified": "2026-11-26 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "Rohit Settings",

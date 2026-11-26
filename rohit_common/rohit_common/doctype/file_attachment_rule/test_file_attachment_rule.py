@@ -9,9 +9,8 @@ from unittest.mock import patch
 import frappe
 from frappe.core.doctype.file.file import get_max_file_size
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, get_files_path, now_datetime, nowdate
+from frappe.utils import add_days, get_files_path, nowdate
 
-from rohit_common.rohit_common.scheduled_tasks import delete_unneeded_files
 from rohit_common.utils.file_checks import before_submit, match_spec
 from rohit_common.utils.file_rules import clear_rule_cache, get_matching_rule
 from rohit_common.utils.guide_utils import get_file_attachment_guide
@@ -177,47 +176,6 @@ class TestFileAttachmentRule(FrappeTestCase):
 		before_submit(self.todo)
 		with assert_max_queries(1, test_case=self):
 			before_submit(self.todo)
-
-	def test_deletion_follows_condition(self):
-		self._rule(specs=[], delete_after_days=30, deletion_condition='doc.status == "Closed"')
-		file_doc = self._old_file()
-		# Only the files of the test ToDo: the job itself would delete real files from disk
-		files = frappe.get_all("File", filters={"name": file_doc.name}, fields=["name", "creation"])
-		self.assertEqual(
-			delete_unneeded_files.delete_files_of_document("ToDo", self.todo.name, files), 0)
-		self.todo.db_set("status", "Closed")
-		self.assertEqual(
-			delete_unneeded_files.delete_files_of_document("ToDo", self.todo.name, files), 1)
-		self.assertFalse(frappe.db.exists("File", file_doc.name))
-
-	def test_deletion_job_selects_old_files(self):
-		self._rule(specs=[], delete_after_days=30)
-		file_doc = self._old_file()
-		# The mock stops all deletion, also of the real files on this site
-		with patch.object(delete_unneeded_files, "delete_files_of_document", return_value=0) as delete, \
-				patch.object(frappe.db, "commit"):
-			delete_unneeded_files.delete_by_attachment_rules()
-		selected = [file.name for call in delete.call_args_list if call[0][1] == self.todo.name
-			for file in call[0][2]]
-		self.assertEqual(selected, [file_doc.name])
-
-	def _old_file(self):
-		return self._age(self._attach(MARK + "-old.pdf"))
-
-	def _age(self, file_doc):
-		frappe.db.set_value("File", file_doc.name, "creation", add_days(now_datetime(), -31),
-			update_modified=False)
-		return file_doc
-
-	def test_folder_deletion_follows_condition(self):
-		folder = self._folder("Home")
-		self._folder_rule(folder, delete_after_days=30,
-			deletion_condition='doc.file_name.startswith("tmp")')
-		kept = self._age(self._file(folder, "keep.txt"))
-		removed = self._age(self._file(folder, "tmp.txt"))
-		self.assertEqual(delete_unneeded_files.delete_file_of_folder(kept.name), 0)
-		self.assertEqual(delete_unneeded_files.delete_file_of_folder(removed.name), 1)
-		self.assertFalse(frappe.db.exists("File", removed.name))
 
 	def test_name_is_a_short_series_and_title_is_unique(self):
 		rule = self._rule(title="  Drawing   Files ")
