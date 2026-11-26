@@ -14,7 +14,11 @@ from rohit_common.utils.rohit_common_utils import check_system_manager
 from rohit_common.utils.file_checks import check_upload
 from rohit_common.utils.file_rules import get_attached_rule, get_file_rule, get_folder_rule, get_rule_label, get_rule_link
 from rohit_common.utils.guide_utils import guide_link
-from pathlib import Path
+
+SEARCH_LIMIT = 20
+# {index name: column}. file_url is a long text, so its index is a prefix
+FILE_INDEXES = {"file_url_index": "file_url(255)", "content_hash_index": "content_hash",
+    "folder_index": "folder"}
 
 
 def custom_file_permissions(doc, ptype=None, user=None):
@@ -66,28 +70,25 @@ def custom_file_permissions(doc, ptype=None, user=None):
 @frappe.whitelist()
 def get_files_by_search_text(text):
     """
-    This function seems similar to the one by frappe but here is a big difference
-    Here if you do add a field in customized form view to the search then you can
-    search the files by that fields as well so here the docname of the attached field
-    when entered in the customize form view in search fields wee can easily
-    search the files.
+    Replaces the Frappe File search: it searches the "Search Fields" of File (Customize Form),
+    so that for example the name of the attached document also finds a file.
     """
-    file_meta = frappe.get_meta(doctype="File")
-    search_flds = file_meta.get_search_fields()
-    std_flds = ["name", "file_name", "file_url", "modified"]
     if not text:
         return []
-    text = "%" + cstr(text).lower() + "%"
-    for fld in search_flds:
-        if fld not in std_flds:
-            std_flds.append(fld)
-    or_filters = []
-    for fld in search_flds:
-        or_filters.append([f"{fld}", "LIKE", f"{text}"])
-    fl_lst = frappe.db.get_list(doctype="File", fields=search_flds,
-                                filters={"is_folder": 0},
-                                or_filters=or_filters, order_by="modified")
-    return fl_lst
+    search_fields = frappe.get_meta("File").get_search_fields()
+    fields = ["name", "file_name", "file_url", "is_folder", "modified"]
+    fields += [field for field in search_fields if field not in fields]
+    like = "%{}%".format(cstr(text).lower())
+    return frappe.get_list("File", fields=fields, filters={"is_folder": 0},
+        or_filters=[[field, "like", like] for field in search_fields], order_by="modified desc",
+        limit_page_length=SEARCH_LIMIT)
+
+
+def add_file_indexes():
+    """after_migrate. The search for other users of a disk file and Frappe need these."""
+    for index_name, column in FILE_INDEXES.items():
+        frappe.db.add_index("File", [column], index_name)
+
 
 def on_trash(doc, method):
     if doc.important_document_for_archive == 1:
@@ -151,12 +152,12 @@ def validate(doc, method):
 
 
 def folder_related_jobs(doc):
-    fd_doc = frappe.get_doc('File', doc.folder)
-    if fd_doc.important_document_for_archive == 1:
-        doc.important_document_for_archive = 1
-    if fd_doc.mark_for_deletion == 1:
-        doc.mark_for_deletion = 1
-
+    """A File gets the archive and deletion marks of its folder."""
+    marks = ["important_document_for_archive", "mark_for_deletion"]
+    folder = doc.folder and frappe.db.get_value("File", doc.folder, marks, as_dict=True)
+    for mark in marks:
+        if folder and folder[mark] == 1:
+            doc.set(mark, 1)
 
 
 def validate_folder(doc):
@@ -168,82 +169,40 @@ def validate_folder(doc):
 
 
 def check_and_move_file(doc):
-    # Check if public file then if its in private folder then move from Private folder if the Public File is allowed
-    # If its a private file but available in Public Folder then copy the file to Private Folder
-    in_private = 0
-    in_public = 0
-    file_available = check_file_availability(doc)
-    if doc.is_private != 1 and file_available == 2:
-        file_url = "/private/files/" + doc.file_name
-        old_full_path = get_site_base_path() + "/public" + doc.file_url
-        full_file_path = get_site_base_path() + file_url
-        if doc.attached_to_doctype:
-            # Check if the Doctype is Allowed for Public Attachments if allowed then move the file to Public
-            # Also make sure that file is not attached to another file if so all are public then move otherwise copy
-            if is_public_doctype(doc):
-                other_files = get_other_files_by_name(doc)
-                # frappe.msgprint(f"Same File Name attached to {str(len(other_files))} more files")
-                for file in other_files:
-                    if file.is_private == 1:
-                        # File exists in both Private and Public
-                        in_private = 1
-                        break
-                if in_private == 1:
-                    # Copy the file from Private to Public
-                    copyfile(old_full_path, full_file_path)
-                    frappe.msgprint(f"Copying file {doc.file_name} from {old_full_path} to {full_file_path}")
-                    print(f"Copying file {doc.file_name} from {old_full_path} to {full_file_path}")
-                else:
-                    # Move the file from Private to Public since all files are Public
-                    move(full_file_path, old_full_path)
-                    frappe.msgprint(f"Would Move the File From {full_file_path} to {old_full_path}")
-                    print(f"Would Move the File From {full_file_path} to {old_full_path}")
-            else:
-                # Doctype is not allowed to have public files so make it Private
-                frappe.msgprint(f"Convert {doc.name} from Public to Private via DB Call")
-                print(f"Convert {doc.name} from Public to Private via DB Call")
-                change_file_path(doc)
-        else:
-            # File attahcment not attached to any doctype so if its not there in any private file move else copy
-            other_files = get_other_files_by_name(doc)
-            for file in other_files:
-                if file.is_private == 1:
-                    # File exists in both private and public
-                    in_private = 1
-                    break
-            if in_private == 1:
-                # Copy the file from Private to Public
-                copyfile(full_file_path, old_full_path)
-                frappe.msgprint(f"Copying file {doc.file_name} from {old_full_path} to {full_file_path}")
-                print(f"Copying file {doc.file_name} from {old_full_path} to {full_file_path}")
-            else:
-                # Move the file from Private to Public since all files are Public
-                move(full_file_path, old_full_path)
-                frappe.msgprint(f"Would Move the File From {full_file_path} to {old_full_path}")
-                print(f"Would Move the File From {full_file_path} to {old_full_path}")
-    elif doc.is_private == 1 and file_available == 2:
-        file_url = "/public/files/" + doc.file_name
-        old_full_path = get_site_base_path() + doc.file_url
-        full_file_path = get_site_base_path() + file_url
-        other_files = get_other_files_by_name(doc)
-        for file in other_files:
-            if file.is_private == 0:
-                in_public = 1
-                break
-        if in_public == 1:
-            copyfile(old_full_path, full_file_path)
-            frappe.msgprint(f"Copying file {doc.file_name} from {old_full_path} to {full_file_path}")
-            print(f"Copying file {doc.file_name} from {old_full_path} to {full_file_path}")
-        else:
-            move(full_file_path, old_full_path)
-            frappe.msgprint(f"Would Move the File From {full_file_path} to {old_full_path}")
-            print(f"Would Move the File From {full_file_path} to {old_full_path}")
+    """
+    Repairs a File whose content is only in the other folder (public or private). A public File
+    of a document that cannot have public files gets the private URL. Else the content comes
+    back to the folder of the File.
+    """
+    if check_file_availability(doc) != 2:
+        return
+    if doc.is_private != 1 and doc.attached_to_doctype and not is_public_doctype(doc):
+        set_private_url(doc)
+    else:
+        restore_file(doc)
 
 
-def get_other_files_by_name(doc):
-    return frappe.db.sql("""SELECT name, is_private FROM `tabFile`
-        WHERE file_name = %(file_name)s AND name != %(name)s""",
-        {"file_name": doc.file_name, "name": doc.name}, as_dict=1)
+def restore_file(doc):
+    """Copies the content if another File uses it in the other folder, else moves it."""
+    source = get_other_folder_path(doc)
+    target = get_file_path_from_doc(doc)
+    is_shared = frappe.db.exists("File", {"file_name": doc.file_name, "name": ["!=", doc.name],
+        "is_private": 0 if doc.is_private == 1 else 1})
+    action, verb = (copyfile, "Copied") if is_shared else (move, "Moved")
+    action(source, target)
+    report(f"{verb} file {doc.file_name} from {source} to {target}")
+
+
+def set_private_url(doc):
+    frappe.db.set_value("File", doc.name, {"file_url": "/private/files/" + doc.file_name,
+        "file_available_on_server": 1, "is_private": 1})
+    report(f"Changed File {doc.name} from public to private")
+
+
+def report(message):
+    """For the desk and for the log of a job."""
+    frappe.msgprint(message)
+    print(message)
 
 
 def get_file_name(doc):
@@ -331,188 +290,122 @@ def get_public_allowed(doc, rule=None):
 
 
 def get_size(doc):
-    file_path = get_file_path_from_doc(doc)
-    if doc.file_available_on_server == 1:
-        if Path(file_path).stat().st_size != doc.file_size:
-            doc.file_size = Path(file_path).stat().st_size
-    '''
-    doc.flags.ignore_permissions = True
-    if doc.is_folder == 1:
-        files = frappe.db.sql("""SELECT name, size FROM `tabFile` WHERE lft > %s
-        AND rgt < %s""" % (doc.lft, doc.rgt), as_dict=1)
-        print(files)
-    '''
+    if doc.file_available_on_server != 1:
+        return
+    path = get_file_path_from_doc(doc)
+    if path and os.path.isfile(path):
+        doc.file_size = os.path.getsize(path)
 
 
-def check_file_name(file_doc):
-    disallowed_chars = ["'", '"']
-    for d in disallowed_chars:
-        if d in file_doc.file_name:
-            frappe.throw(f"Illegal Character in File Name {file_doc.file_name}. "
-                         "Please change and remove the illegal character from the file name to Proceed.")
+def check_file_availability(file_doc):
+    """
+    Returns 1 if the file is on disk at its URL, 2 if the same content is only in the other
+    folder (public or private), else 0.
+    """
+    if file_doc.is_folder == 1:
+        return 0
+    path = get_file_path_from_doc(file_doc)
+    if path and os.path.exists(path):
+        file_doc.file_available_on_server = 1
+        return 1
+    other_path = get_other_folder_path(file_doc)
+    if other_path and os.path.exists(other_path):
+        with open(other_path, "rb") as content:
+            if get_content_hash(content.read()) == file_doc.content_hash:
+                return 2
+        frappe.msgprint(f"{file_doc.file_name} is Not Available as Hash Not Matched")
+    file_doc.file_available_on_server = 0
+    return 0
 
 
-def check_file_availability(file_doc, backend=0):
-    # Validate File available on Server
-    full_path = get_file_path_from_doc(file_doc)
-    if file_doc.is_folder != 1:
-        if os.path.exists(full_path):
-            file_doc.file_available_on_server = 1
-            if backend == 1:
-                print(f"{file_doc.name} is Available on Server and Status Updated")
-            return 1
-        else:
-            # File is not existing check if its in Private Folder with same name and content hash then change the
-            # link for the link and update
-            if file_doc.is_private != 1:
-                if file_doc.file_name:
-                    new_file_url = "/private/files/" + file_doc.file_name
-                    full_path = get_site_base_path() + new_file_url
-                    if os.path.exists(full_path):
-                        # Check the content hash
-                        with open(full_path, "rb") as f:
-                            new_hash = get_content_hash(f.read())
-                            if new_hash == file_doc.content_hash:
-                                print(f"File {file_doc.name} Found in Private Files hence Changing")
-                                return 2
-                            else:
-                                file_doc.file_available_on_server = 0
-                                if backend == 0:
-                                    frappe.msgprint(f"{file_doc.file_name} is Not Available as Hash Not Matched")
-                                else:
-                                    print(f"{file_doc.file_name} is Not Available as Hash Not Matched")
-                                    return 0
-                    else:
-                        file_doc.file_available_on_server = 0
-                        return 0
-            else:
-                if file_doc.file_name:
-                    new_file_url = "/public/files/" + file_doc.file_name
-                    full_path = get_site_base_path() + new_file_url
-                    if os.path.exists(full_path):
-                        # Check the content hash
-                        with open(full_path, "rb") as f:
-                            new_hash = get_content_hash(f.read())
-                            if new_hash == file_doc.content_hash:
-                                print(f"File {file_doc.name} Found in Public Files hence Changing")
-                                return 2
-                            else:
-                                file_doc.file_available_on_server = 0
-                                if backend == 0:
-                                    frappe.msgprint(f"{file_doc.file_name} is Not Available as Has Not Matched")
-                                else:
-                                    print(f"{file_doc.file_name} is Not Available as Has Not Matched")
-                                    return 0
-                    else:
-                        file_doc.file_available_on_server = 0
-                        return 0
+def get_other_folder_path(file_doc):
+    """The path of the same file name in the other folder (public or private)."""
+    if not file_doc.file_name:
+        return None
+    folder = "/public/files/" if file_doc.is_private == 1 else "/private/files/"
+    return get_site_base_path() + folder + file_doc.file_name
 
 
 def get_file_path_from_doc(file_doc):
-    file_in_private = 0
-    if file_doc.file_url:
-        if "http" in file_doc.file_url:
-            file_name = (file_doc.file_url).rsplit("/", 1)[-1]
-            # Check file_name in Both Public and Private files and if found change the URL and File Name
-            file_in_private = file_name_exists(file_name, is_private=1)
-            if file_in_private == 1:
-                file_url = "/private/files/" + file_name
-            else:
-                file_in_public = file_name_exists(file_name)
-                if file_in_public == 1:
-                    file_in_private = 0
-                    file_url = "/files/" + file_name
-                else:
-                    # Keep the file URL same as that earlier
-                    file_url = file_doc.file_url
-            file_doc.is_private = file_in_private
-            file_doc.file_name = file_name
-            file_doc.file_url = file_url
-        elif file_doc.file_url[0] != "/":
-            file_url = "/" + file_doc.file_url
-            file_doc.file_url = file_url
-        if file_doc.is_private == 1:
-            full_path = get_site_base_path() + file_doc.file_url
-        else:
-            full_path = get_site_base_path() + "/public" + file_doc.file_url
-    else:
-        # Assumes if there is no file URL then it would be the file URL in File Name
-        full_path = get_site_base_path() + file_doc.file_name
-    return full_path
+    """
+    The disk path of a File, or None. It also repairs an http URL, or a URL without the first
+    slash, on the document.
+    """
+    if not file_doc.file_url:
+        # Old records keep the path in File Name
+        return get_site_base_path() + file_doc.file_name if file_doc.file_name else None
+    if "http" in file_doc.file_url:
+        localize_http_url(file_doc)
+    elif not file_doc.file_url.startswith("/"):
+        file_doc.file_url = "/" + file_doc.file_url
+    root = "" if file_doc.is_private == 1 else "/public"
+    return get_site_base_path() + root + file_doc.file_url
+
+
+def localize_http_url(file_doc):
+    """Points an http URL to the local file with the same name, private first."""
+    file_name = file_doc.file_url.rsplit("/", 1)[-1]
+    file_doc.file_name = file_name
+    file_doc.is_private = file_name_exists(file_name, is_private=1)
+    if file_doc.is_private:
+        file_doc.file_url = "/private/files/" + file_name
+    elif file_name_exists(file_name):
+        file_doc.file_url = "/files/" + file_name
 
 
 def check_other_files_with_same_file(fd):
-    if fd.file_url:
-        other_file = frappe.db.sql("""SELECT name FROM `tabFile` WHERE file_url = %(url)s AND name != %(name)s""",
-                                   {"url": fd.file_url, "name": fd.name})
-        if other_file:
-            return 1
-        else:
-            if fd.file_name:
-                url_like = "%" + fd.file_name + "%"
-                other_file = frappe.db.sql("""SELECT name FROM `tabFile` WHERE file_url LIKE %(url)s AND name != %(name)s""",
-                                           {"url": url_like, "name": fd.name})
-                if other_file:
-                    return 1
-                else:
-                    return 0
-            else:
-                return 0
+    """
+    Returns 1 if another File uses the same file on disk, else 0. It searches the exact URL,
+    with and without the first slash, and http URLs that end with the same name. All use the
+    file_url index.
+    """
+    if not fd.file_url:
+        return 0
+    path = fd.file_url.lstrip("/")
+    name = path.rsplit("/", 1)[-1]
+    for char in ("\\", "%", "_"):
+        name = name.replace(char, "\\" + char)
+    # 2 rows are enough: one can be this File. A name filter in SQL can stop the index use
+    rows = frappe.db.sql("""SELECT name FROM `tabFile` WHERE file_url IN %(urls)s
+        OR (file_url LIKE 'http%%' AND file_url LIKE %(tail)s) LIMIT 2""",
+        {"urls": (path, "/" + path), "tail": "%/" + name})
+    return 1 if any(row[0] != fd.name for row in rows) else 0
 
 
 def file_name_exists(file_name, is_private=0):
-    if is_private == 1:
-        full_path = get_site_base_path() + "/private/files/" + file_name
-    else:
-        full_path = get_site_base_path() + "/public/files/" + file_name
-
-    if os.path.exists(full_path):
-        return 1
-    else:
-        return 0
+    folder = "/private/files/" if is_private == 1 else "/public/files/"
+    return 1 if os.path.exists(get_site_base_path() + folder + file_name) else 0
 
 
-def delete_file_dt(fd, comment=None, ref_doc_exists=1):
-    # fd = File doctype
+def delete_file_dt(fd, comment=None, ref_doc_exists=1, ref_doc=None):
+    """
+    Deletes a File, and its file on disk if no other File uses it. Archive files are kept.
+    A File whose content is in the other folder is repaired, not deleted. Returns True if the
+    File was deleted. `ref_doc` saves a second load of the attached document.
+    """
     if fd.important_document_for_archive == 1:
-        # Don't delete Files which are marked for archives
-        pass
+        return False
+    if fd.file_available_on_server != 1 and check_file_availability(fd) == 2:
+        check_and_move_file(fd)
+        return False
+    path = get_file_path_from_doc(fd)
+    on_disk = bool(path and os.path.isfile(path))
+    remove_from_disk = on_disk and not check_other_files_with_same_file(fd)
+    delete_only_file_doc(fd, comment=comment, ref_doc_exists=ref_doc_exists, ref_doc=ref_doc)
+    if remove_from_disk:
+        remove_disk_file(fd, path)
     else:
-        # Check if File Available on server basically search for file name in Private and Public Files
-        # if Found then change the link also check if file is there in another file data
-        if fd.file_available_on_server == 1:
-            # File available on Server and now check if the file is not present in another file databases
-            other_files = check_other_files_with_same_file(fd)
-            if other_files == 1:
-                # Delete only the File Doc and not the actual file
-                print(f"Only Deleting the File Doc {fd.name} and not the Actual File")
-                delete_only_file_doc(fd, comment=comment, ref_doc_exists=ref_doc_exists)
-            else:
-                # Delete the file doc and also the actual file on the server
-                print(f"Deleting the File Doc {fd.name} and Also the File")
-                delete_only_file_doc(fd, comment=comment, ref_doc_exists=ref_doc_exists)
-                full_path = get_file_path_from_doc(fd)
-                try:
-                    os.remove(path=full_path)
-                except:
-                    print(f"Unable to Remove the Actual File at {full_path}")
-        else:
-            file_available = check_file_availability(fd)
-            if file_available == 1:
-                fd.file_available_on_server = 1
-                other_files = check_other_files_with_same_file(fd)
-                if other_files:
-                    print(f"Only Deleting the File Doc {fd.name} and not the Actual File Found in 2nd Attempt")
-                    delete_only_file_doc(fd, comment=comment, ref_doc_exists=ref_doc_exists)
-                else:
-                    print(f"Deleting the File Doc {fd.name} and Also the File")
-                    delete_only_file_doc(fd, comment=comment, ref_doc_exists=ref_doc_exists)
-                    full_path = get_file_path_from_doc(fd)
-                    os.remove(path=full_path)
-            elif file_available == 2:
-                check_and_move_file(fd)
-            else:
-                delete_only_file_doc(fd, comment=comment, ref_doc_exists=ref_doc_exists)
+        reason = "another File uses the file" if on_disk else "the file is not on disk"
+        print(f"Deleted only the File {fd.name}: {reason}")
+    return True
+
+
+def remove_disk_file(fd, path):
+    try:
+        os.remove(path)
+        print(f"Deleted the File {fd.name} and the file {path}")
+    except OSError as error:
+        print(f"Deleted the File {fd.name}, but not the file {path}: {error}")
 
 
 def correct_file_name_url(fd):
@@ -564,27 +457,8 @@ def correct_file_name_url(fd):
         print(f"{fd.name} is Not in Condition and hence deleted")
 
 
-def change_file_path(fd):
-    print(f"Changing File Path for {fd.name}")
-    if fd.file_name:
-        # This is a condition when file is available on another folder like Private File actually in Public Folder
-        # or vice-versa
-        if fd.is_private == 1:
-            file_path = "/files/" + fd.file_name
-            frappe.db.set_value("File", fd.name, "file_url", file_path)
-            frappe.db.set_value("File", fd.name, "file_available_on_server", 1)
-            frappe.db.set_value("File", fd.name, "is_private", 0)
-        else:
-            file_path = "/private/files/" + fd.file_name
-            frappe.db.set_value("File", fd.name, "file_url", file_path)
-            frappe.db.set_value("File", fd.name, "file_available_on_server", 1)
-            frappe.db.set_value("File", fd.name, "is_private", 1)
-    else:
-        frappe.throw(_("File {0} has no file name, so its path cannot change").format(fd.name))
-
-
-def delete_only_file_doc(fd, comment=None, ref_doc_exists=1):
-    if fd.attached_to_doctype and fd.attached_to_name and comment is not None and ref_doc_exists==1:
-        dt = frappe.get_doc(fd.attached_to_doctype, fd.attached_to_name)
-        dt.add_comment("Attachment Removed", comment)
+def delete_only_file_doc(fd, comment=None, ref_doc_exists=1, ref_doc=None):
+    if fd.attached_to_doctype and fd.attached_to_name and comment is not None and ref_doc_exists == 1:
+        doc = ref_doc or frappe.get_doc(fd.attached_to_doctype, fd.attached_to_name)
+        doc.add_comment("Attachment Removed", comment)
     frappe.delete_doc("File", fd.name, for_reload=1, ignore_permissions=1)

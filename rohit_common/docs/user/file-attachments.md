@@ -278,6 +278,10 @@ After the newest file, the next run starts at the oldest file. A change that rem
 
 The run pauses after each batch. It stops if the rule changes. The job timeout is **Dry Run Minutes** plus 10 minutes.
 
+### Old lists
+
+A new dry run deletes the older CSV lists of the rule that no deletion used. A list that was used for a deletion becomes an **Important Document for Archive**. It is the record of the deleted files, so it stays. A rule with such a list cannot be deleted. Disable it.
+
 ### Keep some files
 
 1. Download the CSV from **Dry Run List**.

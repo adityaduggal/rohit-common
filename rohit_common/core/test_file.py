@@ -7,12 +7,18 @@ import os
 import unittest
 
 import frappe
+from frappe.core.doctype.file.file import get_content_hash
 from frappe.utils import get_files_path
 
 from rohit_common.core.file import (
+	FILE_INDEXES,
+	SEARCH_LIMIT,
+	add_file_indexes,
+	check_and_move_file,
 	check_other_files_with_same_file,
 	custom_file_permissions,
-	get_other_files_by_name,
+	delete_file_dt,
+	get_files_by_search_text,
 )
 from rohit_common.utils.query_guard import assert_max_queries
 from rohit_common.utils.rohit_common_utils import check_system_manager
@@ -63,7 +69,6 @@ class TestFileHooks(unittest.TestCase):
 	def test_file_name_with_quote_saves(self):
 		doc = self._private_file()
 		doc.save(ignore_permissions=True)
-		self.assertEqual(get_other_files_by_name(doc), [])
 		self.assertEqual(check_other_files_with_same_file(doc), 0)
 
 	def test_check_system_manager_with_quote_in_user(self):
@@ -89,6 +94,95 @@ class TestFileHooks(unittest.TestCase):
 		# The session user is Administrator, but the test user cannot read the document
 		self.assertFalse(custom_file_permissions(doc, "read", TEST_USER))
 		self.assertTrue(custom_file_permissions(doc, "read", "Administrator"))
+
+
+class TestFileDeletion(unittest.TestCase):
+	"""Search for other users of a disk file, deletion and restore."""
+
+	def setUp(self):
+		self.name = "test-del-" + frappe.generate_hash(length=8) + ".txt"
+		self.paths = [get_files_path(name, is_private=private)
+			for name in (self.name, "x" + self.name) for private in (0, 1)]
+
+	def tearDown(self):
+		frappe.db.rollback()
+		frappe.db.delete("File", {"file_name": ["like", "%" + self.name]})
+		for path in self.paths:
+			if os.path.exists(path):
+				os.remove(path)
+		frappe.db.commit()
+
+	def _record(self, file_url=None, **values):
+		"""A File record without hooks, so that a test can set any URL."""
+		doc = frappe.get_doc(dict({"doctype": "File", "name": frappe.generate_hash(length=10),
+			"file_name": self.name, "is_private": 1, "file_available_on_server": 1,
+			"file_url": file_url or "/private/files/" + self.name}, **values))
+		doc.db_insert()
+		return doc
+
+	def _write(self, is_private=1):
+		path = get_files_path(self.name, is_private=is_private)
+		with open(path, "w") as f:
+			f.write("test content")
+		return path
+
+	def test_same_url_is_another_user(self):
+		doc = self._record()
+		self._record("private/files/" + self.name)
+		self.assertEqual(check_other_files_with_same_file(doc), 1)
+
+	def test_http_url_with_the_same_name_is_another_user(self):
+		doc = self._record()
+		self._record("https://example.com/private/files/" + self.name)
+		self.assertEqual(check_other_files_with_same_file(doc), 1)
+
+	def test_longer_name_is_not_another_user(self):
+		doc = self._record()
+		self._record("/private/files/x" + self.name, file_name="x" + self.name)
+		self.assertEqual(check_other_files_with_same_file(doc), 0)
+
+	def test_delete_removes_the_disk_file(self):
+		path, doc = self._write(), self._record()
+		self.assertTrue(delete_file_dt(doc))
+		self.assertFalse(os.path.exists(path))
+		self.assertFalse(frappe.db.exists("File", doc.name))
+
+	def test_delete_keeps_a_shared_disk_file(self):
+		path, doc = self._write(), self._record()
+		self._record()
+		self.assertTrue(delete_file_dt(doc))
+		self.assertTrue(os.path.exists(path))
+
+	def test_delete_of_a_missing_disk_file(self):
+		for available in (0, 1):
+			doc = self._record(file_available_on_server=available)
+			self.assertTrue(delete_file_dt(doc))
+			self.assertFalse(frappe.db.exists("File", doc.name))
+
+	def test_archive_file_is_kept(self):
+		path = self._write()
+		doc = self._record(important_document_for_archive=1)
+		self.assertFalse(delete_file_dt(doc))
+		self.assertTrue(os.path.exists(path))
+
+	def test_content_in_the_other_folder_comes_back(self):
+		public_path = self._write(is_private=0)
+		doc = self._record(content_hash=get_content_hash(b"test content"))
+		check_and_move_file(doc)
+		self.assertFalse(os.path.exists(public_path))
+		self.assertTrue(os.path.exists(get_files_path(self.name, is_private=1)))
+
+	def test_search_returns_a_limited_list_with_names(self):
+		for _count in range(SEARCH_LIMIT + 1):
+			self._record()
+		rows = get_files_by_search_text(self.name)
+		self.assertEqual(len(rows), SEARCH_LIMIT)
+		self.assertTrue(rows[0].name)
+
+	def test_indexes_exist(self):
+		add_file_indexes()
+		for index_name in FILE_INDEXES:
+			self.assertTrue(frappe.db.has_index("tabFile", index_name))
 
 
 class TestPublicFileConversion(unittest.TestCase):

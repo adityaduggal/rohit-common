@@ -57,6 +57,8 @@ def start_dry_run(rule):
 	if doc.dry_run_status in ("Queued", "Running") and \
 			(now_datetime() - get_datetime(doc.dry_run_on)).total_seconds() < get_dry_run_timeout():
 		frappe.throw(_("A dry run of this rule is already running."), title=_("Dry Run Running"))
+	if doc.list_position:
+		_keep_list(doc.approved_list)
 	state = _empty_state()
 	# The run continues where a partial run stopped
 	del state["dry_run_cursor"]
@@ -75,7 +77,9 @@ def run_dry_run(rule_name):
 		scan.run()
 		if not _is_running(rule_name):
 			return
-		_save_dry_run(scan)
+		list_file = _save_dry_run(scan)
+		frappe.db.commit()
+		_delete_unused_lists(rule_name, keep=list_file)
 		frappe.db.commit()
 	except Exception as error:
 		frappe.db.rollback()
@@ -251,11 +255,13 @@ def delete_listed_files(rule_name, deadline):
 		frappe.db.commit()
 		return
 	ids = _read_ids(content)
+	_keep_list(rule.approved_list)
 	position, deleted = cint(rule.list_position), cint(rule.deleted_files)
 	batch_size = get_batch_size()
 	while position < len(ids) and time.time() < deadline:
 		batch = ids[position:position + batch_size]
 		files = {file.name: file for file in get_old_files(rule, names=batch)}
+		# Documents are kept for one batch only, to limit the memory
 		parents = {}
 		for file_id in batch:
 			if time.time() >= deadline:
@@ -353,6 +359,20 @@ def _save_dry_run(scan):
 		"dry_run_preview": json.dumps([CSV_HEADER] + rows[:PREVIEW_ROWS], default=str),
 		"dry_run_list": list_file.file_url,
 	}, update_modified=True)
+	return list_file.name
+
+
+def _keep_list(file_name):
+	"""A list that was used for a deletion is the record of it, so it becomes an archive file."""
+	frappe.db.set_value("File", file_name, "important_document_for_archive", 1, update_modified=False)
+
+
+def _delete_unused_lists(rule_name, keep):
+	"""Deletes the older CSV lists of the rule that no deletion used."""
+	for name in frappe.get_all("File", filters={"attached_to_doctype": RULE,
+			"attached_to_name": rule_name, "file_name": ["like", "%.csv"],
+			"important_document_for_archive": 0, "name": ["!=", keep]}, pluck="name"):
+		delete_file_dt(frappe.get_doc("File", name))
 
 
 def _csv_rows(files):
@@ -439,12 +459,14 @@ def _delete_if_still_due(rule, file, parents):
 	try:
 		if not is_due(rule, file, parents):
 			return 0
-		comment = (f"Removed {file.name} by File Attachment Rule {get_rule_label(rule)} to Delete "
-			f"After {rule.delete_after_days} Days")
-		delete_file_dt(frappe.get_doc("File", file.name), comment=comment)
-		# The file on disk is gone, so keep each deletion
+		comment = (f"Removed {escape_html(cstr(file.file_name))} ({file.name}) by File Attachment Rule "
+			f"{get_rule_label(rule)} to Delete After {rule.delete_after_days} Days")
+		# is_due loaded the document of a DocType rule
+		deleted = delete_file_dt(frappe.get_doc("File", file.name), comment=comment,
+			ref_doc=parents.get(file.attached_to_name))
+		# The file on disk can be gone, so keep each deletion
 		frappe.db.commit()
-		return 1
+		return int(deleted)
 	except Exception:
 		frappe.db.rollback()
 		frappe.log_error(frappe.get_traceback(), f"Rule Deletion of Files Failed: {file.name}")

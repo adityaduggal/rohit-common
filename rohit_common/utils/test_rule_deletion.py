@@ -165,6 +165,24 @@ class TestRuleDeletion(FrappeTestCase):
 		self.assertEqual(rule.dry_run_status, "Running")
 		self.assertEqual(is_running.call_count, 2)
 
+	def test_a_new_dry_run_deletes_an_unused_list(self):
+		self._old_file(self.todo)
+		first = self._dry_run().dry_run_list
+		self._old_file(self.todo)
+		second = self._dry_run().dry_run_list
+		self.assertFalse(frappe.db.exists("File", {"file_url": first}))
+		self.assertTrue(frappe.db.exists("File", {"file_url": second}))
+
+	def test_a_used_list_is_kept(self):
+		self._old_file(self.todo)
+		rule = self._dry_run()
+		self._approve(rule)
+		rule_deletion.delete_listed_files(rule.name, time.time() + 60)
+		self._old_file(self.todo)
+		self._dry_run()
+		self.assertEqual(frappe.db.get_value(
+			"File", {"file_url": rule.dry_run_list}, "important_document_for_archive"), 1)
+
 	def test_folder_rule_dry_run(self):
 		folder = frappe.get_doc({"doctype": "File", "is_folder": 1, "folder": "Home",
 			"file_name": MARK + frappe.generate_hash(length=8)}).insert(ignore_permissions=True)

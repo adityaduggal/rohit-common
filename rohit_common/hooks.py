@@ -60,7 +60,8 @@ before_migrate = [
 # standard workspace fixtures and would otherwise silently reset it back to
 # None. See rohit_common/utils/workspace_hide.py.
 after_migrate = [
-    "rohit_common.utils.workspace_hide.reapply_hidden_workspaces"
+    "rohit_common.utils.workspace_hide.reapply_hidden_workspaces",
+    "rohit_common.core.file.add_file_indexes",
 ]
 
 # Jinja methods for print formats: draws the e-Invoice QR from
