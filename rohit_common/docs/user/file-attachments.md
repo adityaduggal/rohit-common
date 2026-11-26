@@ -82,6 +82,7 @@ Each row in **Specs** describes one kind of file.
 |---|---|
 | Label | The name of this kind of file, for error messages. For example, 2D Drawing. |
 | Name Pattern | The file name without the extension. Write a field of the document in braces. Empty means any name. |
+| Name Pattern is a Regular Expression | The Name Pattern is a regular expression. See Regular expressions. |
 | Allowed Extensions | A comma list, for example `pdf, dwg`. Upper and lower case are equal. Empty means any. |
 | Min Count | The smallest number of files at submit. |
 | Max Count | The largest number of files at submit. `0` means no limit. |
@@ -96,7 +97,68 @@ Name Pattern examples for a document with name `DWG0011` and field `drawing_no` 
 | `{name}-2D` | `DWG0011-2D.pdf` |
 | `{drawing_no} Rev A` | `D-77 Rev A.pdf` |
 
-The name must match exactly, also in upper and lower case. A `/` in a field value is removed, because file names cannot contain it. If the field is empty, set it and save the document before the upload. A file belongs to the first row that accepts it.
+Without a regular expression, the name must match exactly, also in upper and lower case. A `/` in a field value is removed, because file names cannot contain it. If the field is empty, set it and save the document before the upload. A file belongs to the first row that accepts it.
+
+### Many files on one document
+
+One spec row accepts any number of files. **Min Count** and **Max Count** set how many. Do not make one row for each file.
+
+Example: a Sales Order `SO-26-00123` has 10 drawings. Document Type `Sales Order`, two spec rows:
+
+| Label | Name Pattern | Regular Expression | Allowed Extensions | Min | Max |
+|---|---|---|---|---|---|
+| Drawing | `{name}-DRG-\d{2}` | Yes | `pdf, dwg` | 1 | 0 |
+| Other Document | empty | No | `xlsx, docx, jpg, msg` | 0 | 0 |
+
+| Upload | Result |
+|---|---|
+| `SO-26-00123-DRG-01.pdf` to `SO-26-00123-DRG-10.pdf` | Accepted: Drawing |
+| `SO-26-00123-DRG-01.dwg` | Accepted: Drawing |
+| `customer mail.msg` | Accepted: Other Document |
+| `SO-26-00123-DRG-1.pdf` | Rejected: the number needs two digits |
+| `drawing.pdf` | Rejected: Wrong Attachment Name |
+
+Choose the rule that fits your need:
+
+| Need | Name Pattern | Regular Expression | Min | Max |
+|---|---|---|---|---|
+| Any number of PDF files with any name | empty | No | 0 | 0 |
+| At least one drawing with a numbered name | `{name}-DRG-\d{2}` | Yes | 1 | 0 |
+| At most 10 drawings | `{name}-DRG-\d{2}` | Yes | 0 | 10 |
+| Names that start with the order number | `{name}.*` | Yes | 0 | 0 |
+
+- A file belongs to the first row that accepts it. Put the strict row first.
+- A row with an empty Name Pattern accepts every name with its extensions. If the Other Document row also had `pdf`, a wrong drawing name would be accepted there.
+- Without a row for other files, the rule rejects them.
+- Min Count and Max Count are fixed numbers. A rule cannot require one drawing for each item row.
+- To accept drawings that come from a Quotation with their own names, see Referenced files.
+
+### Regular expressions
+
+Tick **Name Pattern is a Regular Expression** to describe a group of names. The system uses Python regular expressions.
+
+- The pattern must match the **whole** name without the extension.
+- Upper and lower case are different. Start the pattern with `(?i)` to ignore case.
+- `{name}` and other fields in braces still work. Their values are plain text, so a `.` in a value means only a dot.
+- A number in braces, such as `{2}`, belongs to the regular expression.
+- Write `\.` for a dot, because `.` means any character.
+- Do not repeat a repeated group, such as `(a+)+`. It can make an upload very slow.
+
+| Pattern | Meaning | Accepts |
+|---|---|---|
+| `{name}-\d+` | Order number, `-`, one or more digits | `SO-26-00123-7` |
+| `{name}-DRG-\d{2}` | Exactly two digits | `SO-26-00123-DRG-07` |
+| `{name}-DRG-\d{2}(-R\d)?` | Optional revision | `SO-26-00123-DRG-07-R2` |
+| `{name}-(2D\|3D)` | One of two endings | `DWG0011-2D` |
+| `{name}.*` | Starts with the order number | `SO-26-00123 final` |
+| `(?i){name}-drg-\d+` | Ignores case | `so-26-00123-DRG-4` |
+
+Learn and test patterns:
+
+- [Python regular expression reference](https://docs.python.org/3.8/library/re.html)
+- [regex101](https://regex101.com/): choose the **Python** flavor. It is a public website, so do not paste confidential file names.
+
+In regex101, replace `{name}` with a sample value, and add `^` at the start and `$` at the end.
 
 ### When the checks run
 

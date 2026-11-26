@@ -15,6 +15,7 @@ from frappe.utils import cint, escape_html
 
 from rohit_common.utils.file_checks import PLACEHOLDER_RE
 from rohit_common.utils.file_rules import clear_rule_cache, explain_condition_error, throw_condition_error
+from rohit_common.utils.guide_utils import guide_link
 from rohit_common.utils.rule_deletion import has_matching_change, protect_state, reset_approvals
 
 MIN_DAYS_TO_KEEP = 30
@@ -94,6 +95,10 @@ class FileAttachmentRule(Document):
 			pattern = row.name_pattern or ""
 			unknown = [name for name in PLACEHOLDER_RE.findall(pattern) if name not in fieldnames]
 			leftover = PLACEHOLDER_RE.sub("", pattern)
+			if row.pattern_is_regex:
+				self.validate_regex(row)
+				# Braces belong to the regular expression
+				leftover = ""
 			if unknown or "{" in leftover or "}" in leftover:
 				frappe.throw(
 					_("Row {0}: Name Pattern {1} must use only {{fieldname}} of {2}.").format(
@@ -109,6 +114,18 @@ class FileAttachmentRule(Document):
 					_("Row {0}: Min Count {1} and Max Count {2} are not a valid range.").format(
 						row.idx, row.min_count, row.max_count),
 					title=_("Wrong File Count"))
+
+	def validate_regex(self, row):
+		try:
+			if not row.name_pattern:
+				raise re.error(_("Name Pattern is empty"))
+			re.compile(PLACEHOLDER_RE.sub("x", row.name_pattern))
+		except re.error as error:
+			frappe.throw(
+				_("Row {0}: Name Pattern {1} is not a regular expression: {2}.").format(
+					row.idx, escape_html(row.name_pattern or ""), escape_html(str(error)))
+				+ guide_link("allowed-files-specs"),
+				title=_("Wrong Name Pattern"))
 
 	def validate_references(self):
 		if self.apply_to == "Folder":

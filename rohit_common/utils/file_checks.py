@@ -15,7 +15,8 @@ from frappe.utils import cint, cstr, escape_html
 from rohit_common.utils.file_rules import get_matching_rule, get_rule_label
 from rohit_common.utils.guide_utils import guide_link
 
-PLACEHOLDER_RE = re.compile(r"\{(\w+)\}")
+# A field name starts with a letter, so a regex quantifier such as \d{2} is not a placeholder
+PLACEHOLDER_RE = re.compile(r"\{([A-Za-z_]\w*)\}")
 SPEC_SECTION = "allowed-files-specs"
 SIZE_SECTION = "file-size-limit"
 
@@ -171,7 +172,13 @@ def _spec_accepts(spec, file_name, doc, any_name=False):
 				break
 		else:
 			return False
-	return any_name or not spec.name_pattern or stem in _expected_names(spec, doc)
+	if any_name or not spec.name_pattern:
+		return True
+	if not spec.pattern_is_regex:
+		return stem in _expected_names(spec, doc)
+	# Field values are plain text inside a regular expression
+	return any(re.fullmatch(_format_pattern(spec.name_pattern, doc, name, re.escape), stem)
+		for name in _document_names(doc))
 
 
 def _expected_names(spec, doc):
@@ -190,7 +197,7 @@ def _document_names(doc):
 	return names
 
 
-def _format_pattern(pattern, doc, name):
+def _format_pattern(pattern, doc, name, escape=None):
 	def value_of(match):
 		fieldname = match.group(1)
 		value = name if fieldname == "name" else doc.get(fieldname)
@@ -199,10 +206,11 @@ def _format_pattern(pattern, doc, name):
 				_("Set the field {0} of {1} and save before you attach files.").format(
 					fieldname, escape_html(cstr(doc.get("name")))),
 				title=_("Missing Value for Attachment Name"))
-		return cstr(value)
+		# File removes "/" from file names
+		value = cstr(value).replace("/", "")
+		return escape(value) if escape else value
 
-	# File removes "/" from file names
-	return PLACEHOLDER_RE.sub(value_of, pattern).replace("/", "")
+	return PLACEHOLDER_RE.sub(value_of, pattern)
 
 
 def _is_amendment_copy(file_doc, doc):
@@ -252,6 +260,8 @@ def _throw_not_private(rule, file_name):
 def _describe(spec, doc):
 	"""For example: 2D Drawing: DWG001-2D (extensions: pdf)"""
 	name = " or ".join(_expected_names(spec, doc)) if spec.name_pattern else _("any name")
+	if spec.name_pattern and spec.pattern_is_regex:
+		name = _("a name that matches {0}").format(name)
 	extensions = ", ".join(get_extensions(spec)) or _("any")
 	return escape_html(_("{0}: {1} (extensions: {2})").format(
 		spec.label or _("File"), name, extensions))

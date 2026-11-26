@@ -276,6 +276,29 @@ class TestFileAttachmentRule(FrappeTestCase):
 			"folder": folder, "is_private": 1, "content": frappe.generate_hash()}).insert(
 				ignore_permissions=True)
 
+	def test_regex_accepts_many_numbered_files(self):
+		self._rule(specs=[{"name_pattern": r"{name}-DRG-\d{2}", "pattern_is_regex": 1,
+			"allowed_extensions": "pdf", "min_count": 2}])
+		self._attach(self.todo.name + "-DRG-01.pdf")
+		with self.assertRaises(frappe.ValidationError):
+			before_submit(self.todo)
+		self._attach(self.todo.name + "-DRG-02.pdf")
+		before_submit(self.todo)
+		with self.assertRaises(frappe.ValidationError):
+			self._attach(self.todo.name + "-DRG-3.pdf")
+
+	def test_regex_matches_the_whole_name_and_escapes_field_values(self):
+		rule = self._rule(specs=[{"name_pattern": "{name}", "pattern_is_regex": 1}])
+		doc = frappe._dict(doctype="ToDo", name="A.1+")
+		self.assertTrue(match_spec(rule, "A.1+.pdf", doc))
+		for file_name in ("Ax1+.pdf", "A.11.pdf", "A.1+ old.pdf"):
+			self.assertFalse(match_spec(rule, file_name, doc), file_name)
+
+	def test_wrong_regex_is_rejected_on_save(self):
+		for pattern in ("{name}-(", "", "{no_field}.*"):
+			with self.assertRaises(frappe.ValidationError, msg=pattern):
+				self._rule(specs=[{"name_pattern": pattern, "pattern_is_regex": 1}])
+
 	def test_referenced_file_keeps_its_name(self):
 		source = self._source_file("quotation-drawing.pdf")
 		self._rule(allow_referenced_files=1, referenced_doctypes=[{"document_type": "ToDo"}],
