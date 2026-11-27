@@ -13,6 +13,7 @@ from frappe.utils import cstr, escape_html, get_link_to_form, getdate
 from rohit_common.utils.guide_utils import guide_link
 
 RULE = "File Attachment Rule"
+SPEC = "File Attachment Rule Spec"
 CACHE_KEY = "file_attachment_rules"
 CONDITION_SECTION = "how-to-write-python-conditions"
 
@@ -160,23 +161,50 @@ def clear_rule_cache():
 	frappe.cache().delete_value(CACHE_KEY)
 
 
+def get_privacy_map():
+	"""{"DocType": {doctype: [row]}, "Folder": {folder: [row]}} of the privacy rows."""
+	# An old cache entry has no privacy rows
+	return _get_rule_map().get("Privacy") or {"DocType": {}, "Folder": {}}
+
+
 def _get_rule_map():
 	return frappe.cache().get_value(CACHE_KEY, generator=_load_rule_map)
 
 
 def _load_rule_map():
-	rule_map = {"DocType": {}, "Folder": {}}
+	rule_map = {"DocType": {}, "Folder": {}, "Privacy": {"DocType": {}, "Folder": {}}}
 	if not _has_rule_table():
 		return rule_map
-	for row in frappe.get_all(
-			RULE, filters={"enabled": 1},
-			fields=["name", "apply_to", "document_type", "folder", "include_subfolders"],
-			order_by="priority desc, name asc"):
+	rules = frappe.get_all(
+		RULE, filters={"enabled": 1},
+		fields=["name", "apply_to", "document_type", "folder", "include_subfolders", "priority"],
+		order_by="priority desc, name asc")
+	for row in rules:
 		if row.apply_to == "Folder":
 			rule_map["Folder"].setdefault(row.folder, []).append((row.name, row.include_subfolders))
 		else:
 			rule_map["DocType"].setdefault(row.document_type, []).append(row.name)
+	_add_privacy_rows(rule_map["Privacy"], {row.name: row for row in rules})
 	return rule_map
+
+
+def _add_privacy_rows(privacy_map, rules):
+	# file_privacy imports this module
+	from rohit_common.utils.file_privacy import ANY, parse_extensions
+
+	if not (rules and frappe.db.has_column(SPEC, "privacy")):
+		return
+	for spec in frappe.get_all(
+			SPEC, filters={"parenttype": RULE, "parent": ["in", list(rules)],
+				"privacy": ["not in", ["", ANY]]},
+			fields=["parent", "idx", "privacy", "allowed_extensions"], order_by="parent, idx"):
+		rule = rules[spec.parent]
+		apply_to = "Folder" if rule.apply_to == "Folder" else "DocType"
+		target = rule.folder if apply_to == "Folder" else rule.document_type
+		privacy_map[apply_to].setdefault(target, []).append(frappe._dict(
+			rule=rule.name, idx=spec.idx, privacy=spec.privacy, priority=rule.priority or 0,
+			extensions=parse_extensions(spec.allowed_extensions), folder=rule.folder,
+			include_subfolders=rule.include_subfolders))
 
 
 def _has_rule_table():

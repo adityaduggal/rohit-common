@@ -160,6 +160,7 @@ doc_events = {
     },
     "File": {
         "before_insert": "rohit_common.core.file.before_insert",
+        "before_validate": "rohit_common.core.file.before_validate",
         "validate": "rohit_common.core.file.validate",
         "on_trash": "rohit_common.core.file.on_trash",
     },

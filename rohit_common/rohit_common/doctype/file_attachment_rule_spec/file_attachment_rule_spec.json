@@ -16,7 +16,7 @@
   "max_count",
   "cb_limits",
   "max_file_size",
-  "private_only"
+  "privacy"
  ],
  "fields": [
   {
@@ -51,7 +51,7 @@
   },
   {
    "columns": 3,
-   "description": "Comma list, for example pdf, dwg. Empty means any.",
+   "description": "Comma list, for example pdf, dwg. Empty or * means any.",
    "fieldname": "allowed_extensions",
    "fieldtype": "Small Text",
    "in_list_view": 1,
@@ -88,15 +88,18 @@
   },
   {
    "columns": 1,
-   "fieldname": "private_only",
-   "fieldtype": "Check",
+   "default": "Any",
+   "description": "Public Only rejects private files of these extensions on all documents. It needs Allowed Extensions (* for all).",
+   "fieldname": "privacy",
+   "fieldtype": "Select",
    "in_list_view": 1,
-   "label": "Private Only"
+   "label": "Privacy",
+   "options": "Any\nPrivate Only\nPublic Only"
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-11-26 23:00:00.000000",
+ "modified": "2026-11-27 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "File Attachment Rule Spec",

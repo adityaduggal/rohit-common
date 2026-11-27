@@ -2,8 +2,8 @@
 # Copyright (c) 2026, Rohit Industries Group Private Limited and Contributors.
 # For license information, please see license.txt
 """
-Deletes old files for File Attachment Rules (#30): a dry run lists them, a System Manager
-approves the list, and a nightly job deletes only the listed files.
+Deletes or publishes files for File Attachment Rules (#30): a dry run lists them, a System
+Manager approves the list, and a nightly job acts only on the listed files.
 """
 from __future__ import unicode_literals
 
@@ -20,6 +20,8 @@ from frappe.utils.csvutils import read_csv_content, to_csv
 
 from rohit_common.core.file import delete_file_dt
 from rohit_common.utils.background_doc_processing import enqueue_once
+from rohit_common.utils.file_privacy import PUBLIC_ONLY, get_winner, has_public_only
+from rohit_common.utils.file_publish import make_public
 from rohit_common.utils.file_rules import (
 	RULE, evaluate_condition, get_folder_rule, get_matching_rule, get_rule_label)
 
@@ -35,15 +37,19 @@ TIMEOUT_MARGIN_MINUTES = 10
 BATCH_PAUSE_SECONDS = 0.5
 ID_PREFIX = "id-"
 CSV_HEADER = ["File ID", "File Name", "Attached To DocType", "Attached To Name", "Folder",
-	"Created", "Size Bytes", "Space Recovered Bytes", "File URL"]
+	"Created", "Size Bytes", "Space Recovered Bytes", "File URL", "Reason", "Action"]
+SIZE_COLUMN, REASON_COLUMN, ACTION_COLUMN = (
+	CSV_HEADER.index(name) for name in ("Space Recovered Bytes", "Reason", "Action"))
+AGE, PRIVATE_REJECTED = "Age", "Private rejected"
+DELETE, MAKE_PUBLIC = "Delete", "Make Public"
 APPROVAL_FIELDS = ("approved_by", "approved_on", "approved_files", "approved_size",
-	"approved_list", "approved_hash", "list_position", "deleted_files")
+	"approved_list", "approved_hash", "list_position", "deleted_files", "published_files")
 STATE_FIELDS = ("dry_run_status", "dry_run_on", "dry_run_matching", "dry_run_files",
 	"dry_run_size", "dry_run_error", "dry_run_preview", "dry_run_list", "dry_run_coverage",
 	"dry_run_cursor") + APPROVAL_FIELDS
 # Int columns cannot be NULL
 NUMBER_STATE_FIELDS = ("dry_run_matching", "dry_run_files", "approved_files", "list_position",
-	"deleted_files")
+	"deleted_files", "published_files")
 # A change to one of these can change which files a rule deletes
 MATCHING_FIELDS = ("apply_to", "document_type", "folder", "include_subfolders", "enabled",
 	"priority", "valid_from", "condition", "delete_after_days", "deletion_condition")
@@ -52,8 +58,9 @@ MATCHING_FIELDS = ("apply_to", "document_type", "folder", "include_subfolders", 
 @frappe.whitelist(methods=["POST"])
 def start_dry_run(rule):
 	doc = _get_rule_to_change(rule)
-	if not (doc.enabled and doc.delete_after_days):
-		frappe.throw(_("Enable the rule and set Delete After Days first."), title=_("No Deletion"))
+	if not (doc.enabled and (doc.delete_after_days or has_public_only(doc))):
+		frappe.throw(_("Enable the rule, and set Delete After Days or add a Public Only row first."),
+			title=_("No Deletion"))
 	if doc.dry_run_status in ("Queued", "Running") and \
 			(now_datetime() - get_datetime(doc.dry_run_on)).total_seconds() < get_dry_run_timeout():
 		frappe.throw(_("A dry run of this rule is already running."), title=_("Dry Run Running"))
@@ -90,7 +97,7 @@ def run_dry_run(rule_name):
 
 class DryRunScan:
 	"""
-	Lists the files that a rule would delete, oldest first. It stops at the time limit or at
+	Lists the files that a rule would delete or publish, oldest first. It stops at the time limit or at
 	LIST_LIMIT files. The next scan continues after the last checked file.
 	"""
 
@@ -135,7 +142,8 @@ class DryRunScan:
 
 	def check_file(self, file, parents):
 		try:
-			if is_due(self.rule, file, parents):
+			file.reason = get_reason(self.rule, file, parents)
+			if file.reason:
 				self.listed.append(file)
 		except Exception as error:
 			frappe.clear_messages()
@@ -159,7 +167,10 @@ class DryRunScan:
 def get_old_files(rule, start=0, limit=None, names=None, since=None):
 	"""Files that are old enough and in the reach of the rule. Archive files are never listed."""
 	filters = [["is_folder", "=", 0], ["important_document_for_archive", "=", 0],
-		["creation", "<=", add_days(now_datetime(), -rule.delete_after_days)]]
+		["creation", "<=", add_days(now_datetime(), -cint(rule.delete_after_days))]]
+	# With 0 days, a rule lists only rejected private files
+	if not cint(rule.delete_after_days):
+		filters.append(["is_private", "=", 1])
 	if rule.apply_to == "Folder":
 		# LIKE can also match other folders. get_folder_rule decides for each file.
 		filters += [["attached_to_doctype", "is", "not set"], ["folder", "like", rule.folder + "%"]]
@@ -171,34 +182,57 @@ def get_old_files(rule, start=0, limit=None, names=None, since=None):
 		filters.append(["creation", ">=", since])
 	return frappe.get_all("File", filters=filters,
 		fields=["name", "file_name", "file_url", "file_size", "folder", "attached_to_doctype",
-			"attached_to_name", "creation"],
+			"attached_to_name", "creation", "is_private"],
 		order_by="creation asc, name asc", limit_start=start, limit_page_length=limit)
 
 
-def is_due(rule, file, parents):
-	"""True if this rule, and no other rule, deletes the file now. `parents` caches documents."""
-	if date_diff(nowdate(), file.creation) < rule.delete_after_days:
-		return False
-	if rule.apply_to == "Folder":
-		subject = frappe.get_doc("File", file.name)
-		matched = get_folder_rule(subject)
+def get_reason(rule, file, parents):
+	"""
+	Why the rule lists the file now: PRIVATE_REJECTED, AGE or None. `parents` caches documents.
+	"""
+	days = cint(rule.delete_after_days)
+	if date_diff(nowdate(), file.creation) < days:
+		return None
+	subject = _get_subject(rule, file, parents)
+	if not subject:
+		return None
+	if file.is_private and _is_rejected_by(rule, file):
+		reason = PRIVATE_REJECTED
+	elif days and _is_matched_by(rule, subject):
+		reason = AGE
 	else:
-		if file.attached_to_name not in parents:
-			# A file of a deleted document is not deleted by a rule
-			exists = frappe.db.exists(rule.document_type, file.attached_to_name)
-			parents[file.attached_to_name] = frappe.get_doc(
-				rule.document_type, file.attached_to_name) if exists else None
-		subject = parents[file.attached_to_name]
-		matched = subject and get_matching_rule(subject)
-	if not matched or matched.name != rule.name:
-		return False
-	return not rule.deletion_condition or bool(
-		evaluate_condition(matched, "deletion_condition", subject))
+		return None
+	if rule.deletion_condition and not evaluate_condition(rule, "deletion_condition", subject):
+		return None
+	return reason
+
+
+def _get_subject(rule, file, parents):
+	"""The File of a folder rule, else the document. A deleted document keeps its files."""
+	if rule.apply_to == "Folder":
+		return frappe.get_doc("File", file.name)
+	if file.attached_to_name not in parents:
+		exists = frappe.db.exists(rule.document_type, file.attached_to_name)
+		parents[file.attached_to_name] = frappe.get_doc(
+			rule.document_type, file.attached_to_name) if exists else None
+	return parents[file.attached_to_name]
+
+
+def _is_rejected_by(rule, file):
+	"""True if a Public Only row of this rule decides for the file."""
+	scope = ("Folder", file.folder) if rule.apply_to == "Folder" else ("DocType", rule.document_type)
+	winner = get_winner(scope, file.file_name or cstr(file.file_url).split("/")[-1])
+	return bool(winner and winner.privacy == PUBLIC_ONLY and winner.rule == rule.name)
+
+
+def _is_matched_by(rule, subject):
+	matched = get_folder_rule(subject) if rule.apply_to == "Folder" else get_matching_rule(subject)
+	return bool(matched and matched.name == rule.name)
 
 
 @frappe.whitelist()
 def get_approval_summary(rule):
-	"""What an approval would delete: the Edited List, else the Dry Run List."""
+	"""What an approval would delete and publish: the Edited List, else the Dry Run List."""
 	doc = _get_rule_to_change(rule)
 	if doc.dry_run_status not in ("Ready", "Approved"):
 		frappe.throw(_("Run a dry run first."), title=_("No Dry Run"))
@@ -210,9 +244,12 @@ def get_approval_summary(rule):
 		frappe.throw(
 			_("{0} files are not in the dry run, for example {1}. You can only remove rows.").format(
 				len(added), escape_html(added[0])), title=_("Wrong Deletion List"))
-	size = sum(cint(dry_run_rows[file_id][7]) for file_id in ids)
-	return {"files": len(ids), "size": format_size(size), "list_file": list_file,
-		"hash": _hash(content)}
+	actions = _read_actions(content, dry_run_rows)
+	deleted = [file_id for file_id, action in actions.items() if action == DELETE]
+	size = sum(cint(dry_run_rows[file_id][SIZE_COLUMN]) for file_id in deleted)
+	return {"files": len(actions), "delete_files": len(deleted),
+		"publish_files": len(actions) - len(deleted), "size": format_size(size),
+		"list_file": list_file, "hash": _hash(content)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -224,9 +261,10 @@ def approve_deletion(rule, list_hash):
 	doc.db_set({"dry_run_status": "Approved", "approved_by": frappe.session.user,
 		"approved_on": now_datetime(), "approved_files": summary["files"],
 		"approved_size": summary["size"], "approved_list": summary["list_file"],
-		"approved_hash": summary["hash"], "list_position": 0, "deleted_files": 0})
-	doc.add_comment("Info", _("Approved the deletion of {0} files ({1}).").format(
-		summary["files"], summary["size"]))
+		"approved_hash": summary["hash"], "list_position": 0, "deleted_files": 0,
+		"published_files": 0})
+	doc.add_comment("Info", _("Approved: delete {0} files ({1}) and make {2} files public.").format(
+		summary["delete_files"], summary["size"], summary["publish_files"]))
 
 
 def enqueue_nightly_deletion():
@@ -254,9 +292,10 @@ def delete_listed_files(rule_name, deadline):
 			dry_run_error="The approved Deletion List changed or is missing. Run a new dry run."))
 		frappe.db.commit()
 		return
-	ids = _read_ids(content)
+	ids, actions = _read_ids(content), _read_actions(content)
 	_keep_list(rule.approved_list)
-	position, deleted = cint(rule.list_position), cint(rule.deleted_files)
+	position = cint(rule.list_position)
+	done = {DELETE: cint(rule.deleted_files), MAKE_PUBLIC: cint(rule.published_files)}
 	batch_size = get_batch_size()
 	while position < len(ids) and time.time() < deadline:
 		batch = ids[position:position + batch_size]
@@ -268,10 +307,12 @@ def delete_listed_files(rule_name, deadline):
 				break
 			if frappe.db.get_value(RULE, rule_name, "dry_run_status") != "Approved":
 				return
-			if file_id in files:
-				deleted += _delete_if_still_due(rule, files[file_id], parents)
+			action = actions.get(file_id)
+			if action and file_id in files:
+				done[action] += _apply_if_still_due(rule, files[file_id], action, parents)
 			position += 1
-		_set_state(rule_name, {"list_position": position, "deleted_files": deleted})
+		_set_state(rule_name, {"list_position": position, "deleted_files": done[DELETE],
+			"published_files": done[MAKE_PUBLIC]})
 		frappe.db.commit()
 	if position >= len(ids):
 		_set_state(rule_name, {"dry_run_status": "Completed"})
@@ -280,14 +321,17 @@ def delete_listed_files(rule_name, deadline):
 
 def reset_approvals(rule):
 	"""A rule can take files from another rule, so all related rules need a new dry run."""
-	state = dict(_empty_state(), deletion_list=None)
 	# The old target too, if the rule moved to another DocType or folder
 	for version in filter(None, (rule, rule.get_doc_before_save())):
 		filters = {"apply_to": "Folder"} if version.apply_to == "Folder" else {
 			"document_type": version.document_type}
-		for name in frappe.get_all(RULE, filters=filters, pluck="name"):
-			_set_state(name, state)
-	rule.update(state)
+		reset_all_approvals(frappe.get_all(RULE, filters=filters, pluck="name"))
+	rule.update(dict(_empty_state(), deletion_list=None))
+
+
+def reset_all_approvals(rule_names):
+	for name in rule_names:
+		_set_state(name, dict(_empty_state(), deletion_list=None))
 
 
 def protect_state(rule):
@@ -302,8 +346,13 @@ def protect_state(rule):
 
 def has_matching_change(rule):
 	before = rule.get_doc_before_save()
-	return not before or any(
+	return not before or _privacy_of(before) != _privacy_of(rule) or any(
 		cstr(before.get(fieldname)) != cstr(rule.get(fieldname)) for fieldname in MATCHING_FIELDS)
+
+
+def _privacy_of(rule):
+	return sorted((cstr(row.privacy), cstr(row.allowed_extensions)) for row in rule.specs
+		if row.privacy not in (None, "", "Any"))
 
 
 def get_batch_size():
@@ -354,7 +403,7 @@ def _save_dry_run(scan):
 		"dry_run_files": len(scan.listed),
 		"dry_run_coverage": scan.get_coverage(),
 		"dry_run_cursor": scan.get_cursor(),
-		"dry_run_size": format_size(sum(row[7] for row in rows)),
+		"dry_run_size": format_size(sum(row[SIZE_COLUMN] for row in rows)),
 		"dry_run_error": "\n".join([f"{len(errors)} files skipped"] + errors[:5]) if errors else None,
 		"dry_run_preview": json.dumps([CSV_HEADER] + rows[:PREVIEW_ROWS], default=str),
 		"dry_run_list": list_file.file_url,
@@ -381,6 +430,7 @@ def _csv_rows(files):
 		ID_PREFIX + file.name, _safe_cell(file.file_name), file.attached_to_doctype,
 		_safe_cell(file.attached_to_name), _safe_cell(file.folder), cstr(file.creation),
 		cint(file.file_size), freed.pop(file.file_url, 0), _safe_cell(file.file_url),
+		file.reason, DELETE if file.reason == AGE else "",
 	] for file in files]
 
 
@@ -454,14 +504,45 @@ def _read_ids(content):
 	return ids
 
 
-def _delete_if_still_due(rule, file, parents):
-	"""The document can change after the approval, so check the file again."""
+def _read_actions(content, dry_run_rows=None):
+	"""
+	Returns {file name: DELETE or MAKE_PUBLIC} of the rows with an Action. With dry_run_rows,
+	it also checks that each action fits the reason of the dry run.
+	"""
+	known = {action.lower(): action for action in (DELETE, MAKE_PUBLIC)}
+	actions = {}
+	for file_id, row in _read_rows(content).items():
+		value = " ".join(cstr(row[ACTION_COLUMN] if len(row) > ACTION_COLUMN else "").split())
+		if not value:
+			continue
+		action = known.get(value.lower())
+		if not action:
+			frappe.throw(_("Action {0} must be Delete, Make Public or empty.").format(
+				escape_html(value)), title=_("Wrong Deletion List"))
+		if dry_run_rows and action == MAKE_PUBLIC \
+				and dry_run_rows[file_id][REASON_COLUMN] != PRIVATE_REJECTED:
+			frappe.throw(_("File ID {0}: Make Public is only for the Reason {1}.").format(
+				escape_html(ID_PREFIX + file_id), PRIVATE_REJECTED), title=_("Wrong Deletion List"))
+		actions[file_id] = action
+	if not actions:
+		frappe.throw(_("Fill the Action column with Delete or Make Public."),
+			title=_("Wrong Deletion List"))
+	return actions
+
+
+def _apply_if_still_due(rule, file, action, parents):
+	"""The document can change after the approval, so check the file again. Returns 1 or 0."""
 	try:
-		if not is_due(rule, file, parents):
+		reason = get_reason(rule, file, parents)
+		if not reason or (action == MAKE_PUBLIC and reason != PRIVATE_REJECTED):
 			return 0
+		if action == MAKE_PUBLIC:
+			comment = (f"Made {escape_html(cstr(file.file_name))} ({file.name}) public by File "
+				f"Attachment Rule {get_rule_label(rule)}")
+			return int(make_public(frappe.get_doc("File", file.name), comment))
 		comment = (f"Removed {escape_html(cstr(file.file_name))} ({file.name}) by File Attachment Rule "
 			f"{get_rule_label(rule)} to Delete After {rule.delete_after_days} Days")
-		# is_due loaded the document of a DocType rule
+		# get_reason loaded the document of a DocType rule
 		deleted = delete_file_dt(frappe.get_doc("File", file.name), comment=comment,
 			ref_doc=parents.get(file.attached_to_name))
 		# The file on disk can be gone, so keep each deletion
@@ -469,7 +550,7 @@ def _delete_if_still_due(rule, file, parents):
 		return int(deleted)
 	except Exception:
 		frappe.db.rollback()
-		frappe.log_error(frappe.get_traceback(), f"Rule Deletion of Files Failed: {file.name}")
+		frappe.log_error(frappe.get_traceback(), f"Rule {action} of Files Failed: {file.name}")
 		return 0
 
 

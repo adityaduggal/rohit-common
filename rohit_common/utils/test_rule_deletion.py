@@ -3,12 +3,14 @@
 # For license information, please see license.txt
 from __future__ import unicode_literals
 
+import os
 import time
 from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, now_datetime
+from frappe.utils.csvutils import to_csv
 
 from rohit_common.utils import rule_deletion
 from rohit_common.utils.file_rules import RULE, clear_rule_cache
@@ -195,6 +197,139 @@ class TestRuleDeletion(FrappeTestCase):
 		self.assertEqual(rule.dry_run_files, 1)
 		self.assertIn(due.name, self._list_content(rule))
 
+	def test_zero_days_lists_new_private_files_with_blank_action(self):
+		# A Public Only rule refuses new private files, so make the file first
+		new = self._file(self.todo)
+		self._public_rule()
+		rows = rule_deletion._read_rows(self._list_content(self._dry_run()))
+		# Frappe reads an empty cell as None
+		self.assertEqual(rows[new.name][-2:], ["Private rejected", None])
+
+	def test_days_limit_the_rejected_private_files(self):
+		old, new = self._old_file(self.todo), self._file(self.todo)
+		self._public_rule(days=30)
+		rows = rule_deletion._read_rows(self._list_content(self._dry_run()))
+		self.assertEqual(rows[old.name][-2], "Private rejected")
+		self.assertNotIn(new.name, rows)
+
+	def test_actions_are_normalised_and_checked(self):
+		first, second = self._file(self.todo), self._file(self.todo)
+		self._public_rule()
+		rule = self._dry_run()
+		self._upload_actions(rule, {first.name: " make  public ", second.name: "delete"})
+		summary = rule_deletion.get_approval_summary(rule.name)
+		self.assertEqual((summary["delete_files"], summary["publish_files"]), (1, 1))
+		for actions in ({first.name: "Keep"}, {}):
+			self._upload_actions(rule, actions)
+			with self.assertRaises(frappe.ValidationError, msg=str(actions)):
+				rule_deletion.get_approval_summary(rule.name)
+
+	def test_make_public_is_refused_for_an_age_row(self):
+		due = self._old_file(self.todo)
+		rule = self._dry_run()
+		self._upload_actions(rule, {due.name: "Make Public"})
+		with self.assertRaises(frappe.ValidationError):
+			rule_deletion.get_approval_summary(rule.name)
+
+	def test_privacy_change_removes_the_approval(self):
+		due = self._file(self.todo)
+		self._public_rule()
+		rule = self._approve_actions({due.name: "Delete"})
+		rule.reload()
+		rule.specs[0].privacy = "Any"
+		rule.delete_after_days = 30
+		rule.save(ignore_permissions=True)
+		self.assertFalse(frappe.db.get_value(RULE, rule.name, "dry_run_status"))
+
+	def test_each_action_is_done_and_blank_keeps_the_file(self):
+		deleted, published, kept = [self._file(self.todo) for _ in range(3)]
+		self._public_rule()
+		rule = self._approve_actions({deleted.name: "Delete", published.name: "Make Public"})
+		self._remove_public_copy(published)
+		rule_deletion.delete_listed_files(rule.name, time.time() + 60)
+		self.assertFalse(frappe.db.exists("File", deleted.name))
+		is_private, url = frappe.db.get_value("File", published.name, ["is_private", "file_url"])
+		self.assertEqual(is_private, 0)
+		self.assertTrue(url.startswith("/files/"))
+		self.assertTrue(os.path.isfile(frappe.get_site_path("public", url.lstrip("/"))))
+		self.assertEqual(frappe.db.get_value("File", kept.name, "is_private"), 1)
+		self.assertEqual(frappe.db.get_value(
+			RULE, rule.name, ["deleted_files", "published_files"]), (1, 1))
+
+	def test_shared_disk_file_is_not_published(self):
+		first = self._file(self.todo)
+		frappe.get_doc({"doctype": "File", "file_url": first.file_url, "folder": "Home",
+			"is_private": 1}).insert(ignore_permissions=True)
+		self._public_rule()
+		self._publish(first)
+		self.assertEqual(frappe.db.get_value("File", first.name, "is_private"), 1)
+		self.assertTrue(os.path.isfile(first.get_full_path()))
+
+	def test_name_clash_is_not_overwritten(self):
+		private = self._file(self.todo)
+		path = self._remove_public_copy(private)
+		with open(path, "w") as public_file:
+			public_file.write("other")
+		self._public_rule()
+		self._publish(private)
+		with open(path) as public_file:
+			self.assertEqual(public_file.read(), "other")
+		self.assertEqual(frappe.db.get_value("File", private.name, "is_private"), 1)
+
+	def test_nothing_is_published_without_approval(self):
+		private = self._file(self.todo)
+		self._public_rule()
+		self._dry_run()
+		# Not delete_approved_files(): it would also run real approved rules
+		self.assertNotIn(self.rule.name, frappe.get_all(
+			RULE, filters={"dry_run_status": "Approved"}, pluck="name"))
+		self.assertEqual(frappe.db.get_value("File", private.name, "is_private"), 1)
+
+	def test_privacy_removed_after_approval_publishes_nothing(self):
+		private = self._file(self.todo)
+		self._public_rule()
+		rule = self._approve_actions({private.name: "Make Public"})
+		frappe.db.set_value("File Attachment Rule Spec", {"parent": rule.name}, "privacy", "Any")
+		frappe.clear_document_cache(RULE, rule.name)
+		clear_rule_cache()
+		rule_deletion.delete_listed_files(rule.name, time.time() + 60)
+		self.assertEqual(frappe.db.get_value("File", private.name, "is_private"), 1)
+
+	def _public_rule(self, days=0):
+		"""
+		Privacy is DocType wide and ignores the Condition, so the Deletion Condition keeps real
+		files out of the list.
+		"""
+		self.rule.reload()
+		self.rule.update({"delete_after_days": days, "allow_public": 1,
+			"deletion_condition": 'doc.description == "{}"'.format(MARK)})
+		self.rule.set("roles", [{"role": "System Manager"}])
+		self.rule.set("specs", [{"privacy": "Public Only", "allowed_extensions": "txt"}])
+		self.rule.save(ignore_permissions=True)
+
+	def _upload_actions(self, rule, actions):
+		"""Attaches the Dry Run List with only these actions filled."""
+		rows = rule_deletion._read_rows(self._list_content(rule))
+		for file_id, row in rows.items():
+			row[-1] = actions.get(file_id, "")
+		self._upload(rule, to_csv([rule_deletion.CSV_HEADER] + list(rows.values())).splitlines())
+
+	def _approve_actions(self, actions):
+		rule = self._dry_run()
+		self._upload_actions(rule, actions)
+		self._approve(rule)
+		return rule
+
+	def _publish(self, file_doc):
+		rule = self._approve_actions({file_doc.name: "Make Public"})
+		rule_deletion.delete_listed_files(rule.name, time.time() + 60)
+
+	def _remove_public_copy(self, file_doc):
+		"""A rollback does not remove a published file from disk. Returns its public path."""
+		path = frappe.get_site_path("public", "files", file_doc.file_url.rsplit("/", 1)[-1])
+		self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+		return path
+
 	def _list_content(self, rule):
 		return frappe.get_doc("File", {"file_url": rule.dry_run_list}).get_content()
 
@@ -203,7 +338,8 @@ class TestRuleDeletion(FrappeTestCase):
 			ignore_permissions=True)
 
 	def _file(self, todo):
-		return frappe.get_doc({"doctype": "File", "file_name": MARK + ".txt", "is_private": 1,
+		name = "{0}-{1}.txt".format(MARK, frappe.generate_hash(length=8))
+		return frappe.get_doc({"doctype": "File", "file_name": name, "is_private": 1,
 			"content": frappe.generate_hash(), "attached_to_doctype": "ToDo",
 			"attached_to_name": todo.name}).insert(ignore_permissions=True)
 

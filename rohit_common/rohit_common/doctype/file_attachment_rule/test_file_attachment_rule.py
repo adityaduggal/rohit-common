@@ -11,6 +11,7 @@ from frappe.core.doctype.file.file import get_max_file_size
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, get_files_path, nowdate
 
+from rohit_common.patches.v13 import migrate_spec_privacy
 from rohit_common.utils.file_checks import before_submit, match_spec
 from rohit_common.utils.file_rules import clear_rule_cache, get_matching_rule
 from rohit_common.utils.guide_utils import get_file_attachment_guide
@@ -160,9 +161,22 @@ class TestFileAttachmentRule(FrappeTestCase):
 		self.assertTrue(os.path.exists(path))
 
 	def test_private_only_rejects_public_upload(self):
-		self._rule(allow_public=1, specs=[{"private_only": 1}])
+		self._rule(allow_public=1, specs=[{"privacy": "Private Only"}])
 		with self.assertRaises(frappe.ValidationError):
 			self._attach("any.pdf", is_private=0)
+
+	def test_patch_converts_private_only_and_removes_approvals(self):
+		if not frappe.db.has_column("File Attachment Rule Spec", "private_only"):
+			self.skipTest("A new site has no private_only column")
+		rule = self._rule(specs=[{}])
+		frappe.db.sql("""UPDATE `tabFile Attachment Rule Spec` SET private_only = 1, privacy = NULL
+			WHERE parent = %s""", rule.name)
+		frappe.db.set_value("File Attachment Rule", rule.name, "dry_run_status", "Approved")
+		with patch.object(frappe, "reload_doc"):
+			migrate_spec_privacy.execute()
+		self.assertEqual(frappe.db.get_value(
+			"File Attachment Rule Spec", {"parent": rule.name}, "privacy"), "Private Only")
+		self.assertFalse(frappe.db.get_value("File Attachment Rule", rule.name, "dry_run_status"))
 
 	def test_rule_public_policy_replaces_settings(self):
 		self._rule(specs=[], allow_public=1, roles=[{"role": "System Manager"}])
@@ -357,8 +371,12 @@ class TestFileAttachmentRule(FrappeTestCase):
 	def test_guide_sections_are_collapsible_and_linked_sections_exist(self):
 		html = get_file_attachment_guide()
 		for section in ("how-to-write-python-conditions", "allowed-files-specs", "file-size-limit",
-				"public-files"):
+				"public-files", "public-only-reject-private-files", "public-only-against-private-only"):
 			self.assertIn('<details data-guide-section="{}">'.format(section), html)
+
+	def test_public_rights_section_has_a_red_heading(self):
+		self.assertIn('<details data-guide-section="who-can-attach-public-files-when-public-only-wins">'
+			'<summary><b class="text-danger">', get_file_attachment_guide())
 
 	def test_guide_needs_system_manager(self):
 		self.assertIn("<h1", get_file_attachment_guide())

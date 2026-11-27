@@ -4,6 +4,7 @@
 from __future__ import unicode_literals
 
 import ast
+import json
 import re
 
 import frappe
@@ -14,6 +15,9 @@ from frappe.model.document import Document
 from frappe.utils import cint, escape_html
 
 from rohit_common.utils.file_checks import PLACEHOLDER_RE
+from rohit_common.utils.file_privacy import (
+	CONFLICT_SECTION, PRIVATE_ONLY, PUBLIC_ONLY, describe_equal_conflict, find_conflicts, get_overlap,
+	get_warnings, has_public_only, parse_extensions)
 from rohit_common.utils.file_rules import clear_rule_cache, explain_condition_error, throw_condition_error
 from rohit_common.utils.guide_utils import guide_link
 from rohit_common.utils.rule_deletion import has_matching_change, protect_state, reset_approvals
@@ -28,6 +32,7 @@ class FileAttachmentRule(Document):
 		self.validate_title()
 		self.validate_sizes()
 		self.validate_specs()
+		self.validate_privacy()
 		self.validate_references()
 		self.validate_deletion()
 		for fieldname in ("condition", "deletion_condition"):
@@ -38,6 +43,9 @@ class FileAttachmentRule(Document):
 		clear_rule_cache()
 		if has_matching_change(self):
 			reset_approvals(self)
+		warnings = get_warnings(self)
+		if warnings:
+			frappe.msgprint("<br>".join(warnings), title=_("Privacy Conflict"), indicator="orange")
 
 	def after_delete(self):
 		clear_rule_cache()
@@ -127,6 +135,35 @@ class FileAttachmentRule(Document):
 				+ guide_link("allowed-files-specs"),
 				title=_("Wrong Name Pattern"))
 
+	def validate_privacy(self):
+		for row in self.specs:
+			if row.privacy != PUBLIC_ONLY:
+				continue
+			if not (parse_extensions(row.allowed_extensions) and self.allow_public and self.roles):
+				frappe.throw(
+					_("Row {0}: Public Only needs Allowed Extensions (* for all), Allow Public Files "
+						"and at least one role.").format(row.idx) + guide_link("public-only-reject-private-files"),
+					title=_("Wrong Privacy"))
+		self.validate_own_privacy()
+		equal = [conflict for conflict in find_conflicts(self) if conflict.equal]
+		if equal:
+			frappe.throw(
+				_("Give one rule a higher priority.") + "<br>"
+				+ "<br>".join(describe_equal_conflict(conflict) for conflict in equal)
+				+ guide_link(CONFLICT_SECTION),
+				title=_("Privacy Conflict"))
+
+	def validate_own_privacy(self):
+		rows = {privacy: [parse_extensions(row.allowed_extensions) for row in self.specs
+			if row.privacy == privacy] for privacy in (PUBLIC_ONLY, PRIVATE_ONLY)}
+		for public in rows[PUBLIC_ONLY]:
+			for private in rows[PRIVATE_ONLY]:
+				if get_overlap(public, private):
+					frappe.throw(
+						_("One rule cannot have Public Only and Private Only for the same extension.")
+						+ guide_link(CONFLICT_SECTION),
+						title=_("Privacy Conflict"))
+
 	def validate_references(self):
 		if self.apply_to == "Folder":
 			self.allow_referenced_files = 0
@@ -142,7 +179,7 @@ class FileAttachmentRule(Document):
 			frappe.throw(
 				_("Delete After Days must be 0 or at least {0}, not {1}.").format(MIN_DAYS_TO_KEEP, days),
 				title=_("Wrong Delete After Days"))
-		if self.deletion_condition and not days:
+		if self.deletion_condition and not days and not has_public_only(self):
 			frappe.throw(_("Set Delete After Days to use a Deletion Condition."),
 				title=_("Wrong Delete After Days"))
 
@@ -180,6 +217,13 @@ class FileAttachmentRule(Document):
 	def get_document_fields(self):
 		meta = frappe.get_meta(self.get_subject_doctype())
 		return {df.fieldname for df in meta.fields} | set(default_fields) | {"amended_from"}
+
+
+@frappe.whitelist()
+def get_conflict_warnings(doc):
+	"""For the confirmation before a save. `doc` is the unsaved rule as JSON."""
+	frappe.only_for("System Manager")
+	return get_warnings(frappe.get_doc(json.loads(doc)))
 
 
 def _get_used_field(node):

@@ -24,7 +24,7 @@ Search for **File Attachment Rule** in the desk, and click **New**.
 | Allow Referenced Files, Referenced From | Files from other documents can keep their names. See Referenced files. |
 | Allow Public Files | Users with a listed role can create public files. |
 | Roles Allowed to Create Public Files | With no rows, no user can create a public file. |
-| Delete After Days | Files this old can be deleted, after a dry run and an approval. `0` means never. Minimum 30. |
+| Delete After Days | Files this old can be deleted, after a dry run and an approval. `0` means no deletion by age. Minimum 30. |
 | Deletion Condition | A Python expression. True means **delete**. |
 
 ### Rule names
@@ -45,6 +45,8 @@ New rules for Important Documents are then named `ID-01`, `ID-02`. Existing rule
 ## Priority
 
 Only **one** rule applies to a document or a file. The settings of other rules are never added to it.
+
+There is one exception: a **Public Only** or **Private Only** row can apply to documents of other rules. See Public Only: reject private files.
 
 The rule is chosen in this order:
 
@@ -83,11 +85,11 @@ Each row in **Specs** describes one kind of file.
 | Label | The name of this kind of file, for error messages. For example, 2D Drawing. |
 | Name Pattern | The file name without the extension. Write a field of the document in braces. Empty means any name. |
 | Name Pattern is a Regular Expression | The Name Pattern is a regular expression. See Regular expressions. |
-| Allowed Extensions | A comma list, for example `pdf, dwg`. Upper and lower case are equal. Empty means any. |
+| Allowed Extensions | A comma list, for example `pdf, dwg`. Upper and lower case are equal. Empty or `*` means any. |
 | Min Count | The smallest number of files at submit. |
 | Max Count | The largest number of files at submit. `0` means no limit. |
 | Max File Size | In bytes. `0` uses the limit of the rule. |
-| Private Only | The file must be private. |
+| Privacy | `Any`: private, or public if the rule allows it. `Private Only`: the file must be private. `Public Only`: private files are rejected. |
 
 Name Pattern examples for a document with name `DWG0011` and field `drawing_no` = `D-77`:
 
@@ -182,7 +184,7 @@ A file is a referenced file if the same file was attached earlier to another doc
 |---|---|
 | Name Pattern | Not checked |
 | Allowed Extensions | Checked. The first spec row with this extension applies. |
-| Private Only, Max File Size, public files | Checked |
+| Privacy, Max File Size, public files | Checked |
 | Min Count, Max Count | Not counted, if the name does not match a Name Pattern |
 
 If the name matches a Name Pattern, the file counts as a normal file.
@@ -233,13 +235,146 @@ A file can be public only if all of these are true:
 1. A rule matches the document or the folder.
 2. The rule has **Allow Public Files**.
 3. The user has a role in **Roles Allowed to Create Public Files**.
-4. No **Private Only** spec accepts the file.
+4. No **Private Only** row applies to the file.
 
 So, to allow public files for a DocType, create a rule for that DocType. To allow public files for uploads with no linked document, create a folder rule.
 
 A new form attaches files before the document exists. Then only a rule with an **empty Condition** is used.
 
 If a public upload is not allowed, the user sees **Public File Not Allowed**. Attach the file again as a private file.
+
+## Public Only: reject private files
+
+Use **Public Only** for files that everybody must be able to see, for example images of a Blog Post. A condition cannot do this, because a condition only selects a rule and does not read the File.
+
+| Privacy | Private file | Public file |
+|---|---|---|
+| `Any` | Accepted | Accepted if the matching rule allows it |
+| `Private Only` | Accepted | Rejected |
+| `Public Only` | Rejected | Accepted if the matching rule allows it |
+
+### Requirements
+
+A Public Only row needs:
+
+- **Allowed Extensions**, for example `jpg, png, pdf`, or `*` for every file.
+- **Allow Public Files** on its rule.
+- At least one role in **Roles Allowed to Create Public Files**.
+
+### Where it applies
+
+| Rule | Public Only and Private Only rows apply to |
+|---|---|
+| DocType | All documents of the DocType, by extension. Also to documents that match no rule, and to new forms. |
+| Folder | Files with no linked document in the folder. With **Include Subfolders**, also in all folders inside it. |
+
+The **Condition** and **Valid From** of the rule with the row are ignored for this. A disabled rule has no effect.
+
+A **Private Only** row applies to all documents only if some Public Only row is for the same extension. Else it works only on the documents of its own rule.
+
+### When it is checked
+
+- At upload. A private file is rejected. It is never made public or private without your action.
+- At submit.
+- When a file moves into a folder.
+- When a user changes a file between private and public.
+
+An amended document can copy the old attachments. They are checked at submit.
+
+Files that the system creates, for example generated PDF files, are private. A Public Only row for their extension rejects them.
+
+### Example: Blog Post
+
+1. Create a rule for Document Type `Blog Post`.
+2. Add one spec: Label `Public File`, Allowed Extensions `*`, Privacy `Public Only`.
+3. Tick **Allow Public Files**, and add the roles that write blog posts, for example `Blogger`.
+4. Save.
+
+A user with the role can attach public files only. A user without the role cannot attach any file.
+
+For the files that are already private, see Dry run and approval. Delete After Days `0` lists all of them.
+
+## Public Only against Private Only
+
+Two rules of one DocType can say the opposite: one rejects private files (**Public Only**), another accepts only private files (**Private Only**). A file cannot meet both. **The rule with the higher priority wins, for the extensions that both rows name.**
+
+### How the winner is found
+
+1. Only enabled rules of the DocType, or of the folder and its parent folders, are used.
+2. Only rows with Public Only or Private Only that accept the extension of the file are used.
+3. If no such row is Public Only, no winner is needed.
+4. The row of the rule with the highest priority wins. Conditions are ignored.
+
+For folders, priority decides, not the depth of the folder.
+
+### Both directions
+
+| Row with the higher priority | Private file | Public file |
+|---|---|---|
+| `Public Only` | Rejected | Accepted only for the public roles of the matching rule |
+| `Private Only` | Accepted | Rejected on all documents in scope |
+
+### Equal priority
+
+The system cannot choose, so you cannot save the rule. Give one rule a higher priority. One rule also cannot have both settings for the same extension.
+
+### Example with three rules for one DocType
+
+| ID | Priority | Condition | Row |
+|---|---|---|---|
+| FAR-001 | 10 | `doc.published` | `jpg, png`, Public Only |
+| FAR-002 | 5 | empty | `*`, Private Only |
+| FAR-003 | 0 | `not doc.published` | `pdf`, Public Only |
+
+| File | Winner | Private | Public |
+|---|---|---|---|
+| `photo.jpg` | FAR-001 | Rejected | Needs the public roles of the matching rule |
+| `report.pdf` | FAR-002 (it wins over FAR-003) | Accepted | Rejected |
+| `data.xlsx` | none: no Public Only row names it | Only the matching rule decides | Only the matching rule decides |
+
+### Example with folders
+
+| Rule | Folder | Include Subfolders | Priority | Row |
+|---|---|---|---|---|
+| FAR-010 | `Home/Catalog` | Yes | 1 | `*`, Public Only |
+| FAR-011 | `Home/Catalog/Prices` | No | 5 | `pdf`, Private Only |
+
+| File | Result |
+|---|---|
+| `Home/Catalog/Prices/list.pdf` | FAR-011 wins: it must be private |
+| `Home/Catalog/Prices/photo.jpg` | FAR-010: it must be public |
+| `Home/Catalog/2026/list.pdf` | FAR-010: it must be public |
+
+A sub-folder rule with `Any` does not remove the Public Only of its parent folder. Without **Include Subfolders**, the parent row does not reach the sub-folders.
+
+### Messages
+
+| Message | Meaning | Action |
+|---|---|---|
+| Confirmation at save: `jpg: FAR-001 ... wins over FAR-002 ... Result: private files are rejected` | Priority decides this conflict. The other rule is not changed. | Click Yes to save, or click No and change a priority or a row. |
+| **Privacy Conflict**, both have the same priority | The rule is not saved. | Give one rule a higher priority. |
+| **Attachment Must Be Public** | A Public Only row won. | Attach the file as a public file. The message names the winning rule and the overridden rules. |
+| **Attachment Must Be Private** | A Private Only row won. | Attach the file as a private file. |
+| **Public File Not Allowed**, you cannot attach this file | The file must be public, but you have no public right in the matching rule. | A System Manager adds your role to that rule. |
+
+To find which rule wins, list the enabled rules of the DocType, keep the rows that name the extension, and take the highest priority.
+
+## Who can attach public files when Public Only wins
+
+**Only the rule that matches the document gives public rights.** Roles of other rules never count, also not the roles of the rule whose Public Only row wins.
+
+Rule A (priority 10) has `jpg` Public Only and the public role `Blogger`. Rule B (priority 0) matches the document.
+
+| Rule B | User | Public jpg | Private jpg |
+|---|---|---|---|
+| Public role `Website Manager` | Website Manager | Accepted | Rejected |
+| Public role `Website Manager` | Blogger only | Rejected | Rejected |
+| No public files | Any user | Rejected | Rejected |
+| No rule matches | Any user | Rejected | Rejected |
+
+A new form that is not saved uses only a rule without a condition.
+
+To let a role attach the file, add the role to **Roles Allowed to Create Public Files** of the rule that matches the document. To remove the right, remove the role from that rule.
 
 ## Auto deletion
 
@@ -251,7 +386,7 @@ Example: delete the files of closed ToDos. Document Type `ToDo`, Delete After Da
 
 ## Dry run and approval
 
-1. Save the rule. It must be enabled and have **Delete After Days**.
+1. Save the rule. It must be enabled and have **Delete After Days** or a **Public Only** row.
 2. Click **Dry Run Deletion**. The run works in the background and deletes nothing. Reload the rule to see the result.
 3. Check the result:
 
@@ -264,7 +399,40 @@ Example: delete the files of closed ToDos. Document Type `ToDo`, Delete After Da
 | Dry Run List (CSV) | One row for each file |
 | First Files of the Dry Run | The first 100 rows |
 
-4. Click **Approve Deletion**, check the number of files and the space, and confirm.
+4. Fill the **Action** column, if needed, and attach the CSV in **Edited List**.
+5. Click **Approve Deletion**, check the numbers of files and the space, and confirm.
+
+### Reason and Action
+
+| Reason | Meaning | Action in the new list |
+|---|---|---|
+| `Age` | The file is as old as Delete After Days, and the rule matches its document. | `Delete` |
+| `Private rejected` | The file is private, and a Public Only row of this rule wins for it. Documents of all rules are listed. | Empty |
+
+| Delete After Days | The dry run lists |
+|---|---|
+| `0` | All rejected private files, of any age |
+| 30 or more | Files of this age: files of the rule, and rejected private files |
+
+A **Deletion Condition** limits both kinds.
+
+| Action | Result |
+|---|---|
+| `Delete` | The file is deleted. |
+| `Make Public` | The file is moved to the public files. Only for `Private rejected`. |
+| Empty | The file is kept. |
+
+Only the Action column and removed rows have an effect. Other changes in the CSV are ignored.
+
+**Warning:** a file that becomes public gets a new link. Links inside text, for example an image in a blog post, keep the old link and stop working. An Attach field that holds the file is updated.
+
+**Make Public** skips a file, and writes an Error Log, if:
+
+- it is an archive file,
+- the rule that matches its document does not allow public files,
+- another File uses the same file on disk,
+- a public file with the same name exists, or
+- the file is not on disk.
 
 ### Large rules
 
@@ -290,7 +458,7 @@ A new dry run deletes the older CSV lists of the rule that no deletion used. A l
 4. Attach the edited file in **Edited List**, and save the rule.
 5. Click **Approve Deletion**.
 
-With an **Edited List**, only its files are approved. Without it, all files of the Dry Run List are approved.
+With an **Edited List**, only its files are approved. Without it, the Dry Run List is approved with its actions.
 
 You can only remove rows. A file that was not in the dry run is refused. If you change the list after the approval, approve it again.
 
@@ -301,7 +469,7 @@ A removed file is kept in this run. The next dry run lists it again. To keep a f
 - A job starts at 3:00 and deletes only the approved files, in batches.
 - It stops after the run time and goes on the next night. A large first list can need several nights.
 - **Rohit Settings**, section **File Deletion**, sets the batch size (default 500) and the run time (default 30 minutes).
-- Each file is checked again before it is deleted. It is kept if the rule no longer matches, the condition is no longer true, or it is now an archive file.
+- Each file is checked again before it is deleted or made public. It is kept if the rule no longer matches, the condition is no longer true, or it is now an archive file.
 - When the list is finished, the status is **Completed**. Files that become old later need a new dry run and approval.
 
 ### When the approval is removed
@@ -311,7 +479,7 @@ A change to a rule can change which files other rules delete. The approval and t
 - A rule is created or deleted.
 - Apply To, Document Type, Folder, Include Subfolders, Enabled, Priority, Valid From, Condition, Delete After Days or Deletion Condition changes.
 
-A change of the Title, the specs or the public settings keeps the approval.
+A change of the Title or the public settings keeps the approval. A change of the specs also keeps it, except for Privacy and the extensions of a Public Only or Private Only row.
 
 ## Folder rules
 
@@ -407,6 +575,9 @@ If a condition fails for a document, the upload or submit stops with **Wrong Att
 |---|---|
 | Wrong Attachment Name | Rename the file as the message shows, and attach it again. |
 | Attachment Must Be Private | Attach the file as a private file. |
+| Attachment Must Be Public | Attach the file as a public file. See Public Only against Private Only. |
+| Privacy Conflict | Give one rule a higher priority, or change a row. |
+| Wrong Privacy | A Public Only row needs extensions, Allow Public Files and a role. |
 | File Too Large | Make the file smaller, or change Max File Size. |
 | Missing Attachment | Attach the missing file, then submit. |
 | Too Many Attachments | Delete the extra file, then submit. |
@@ -422,7 +593,7 @@ If a condition fails for a document, the upload or submit stops with **Wrong Att
 - Attach files after the first save. Name patterns of a file attached to an unsaved document are checked only at submit.
 - A rename of a document does not rename its files. Submit then rejects the old names.
 - An amended document accepts the file names of the documents before it.
-- A change from private to public after the upload is not checked, except for **Private Only** at submit.
+- A change from private to public needs the public rights of the matching rule. A change must also obey a Public Only or Private Only winner.
 - Files that the system creates, for example generated PDF files and thumbnails, must also match the specs.
 - A web link as an attachment must also match the specs. Its size is not checked.
 - With **Valid From** on a deletion rule, documents created before that date keep their files.

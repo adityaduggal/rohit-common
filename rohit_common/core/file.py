@@ -8,10 +8,11 @@ import frappe
 from frappe import _
 from shutil import copyfile, move
 from frappe.share import get_share_name
-from frappe.utils import get_site_base_path, cstr
+from frappe.utils import get_site_base_path, cint, cstr
 from frappe.core.doctype.file.file import File, get_content_hash
 from rohit_common.utils.rohit_common_utils import check_system_manager
 from rohit_common.utils.file_checks import check_upload
+from rohit_common.utils.file_privacy import check_privacy, explain_winner, get_scope, get_winner, PRIVATE_ONLY, PUBLIC_ONLY, RIGHTS_SECTION
 from rohit_common.utils.file_rules import get_attached_rule, get_file_rule, get_folder_rule, get_rule_label, get_rule_link
 from rohit_common.utils.guide_utils import guide_link
 
@@ -101,6 +102,7 @@ def before_insert(doc, method):
         # The rule check comes first: check_public_allowed moves files, and a later error
         # would leave the moved file with the old URL
         rule = check_attachment_rule(doc)
+        check_new_file_privacy(doc)
         check_public_allowed(doc, rule)
     except Exception:
         keep_shared_content(doc)
@@ -128,10 +130,53 @@ def check_attachment_rule(doc):
     return rule
 
 
+def check_new_file_privacy(doc):
+    # Frappe copies the attachments when a user amends a document. Submit checks them.
+    if not (doc.is_folder or is_amendment_copy(doc)):
+        # A confirmed conversion obeys a Private Only winner
+        converts = wants_private_conversion(doc) and has_winner(doc, PRIVATE_ONLY)
+        check_privacy(doc, get_file_name(doc), is_private_file(doc) or converts)
+
+
+def is_amendment_copy(doc):
+    if not (doc.attached_to_doctype and doc.attached_to_name and doc.file_url):
+        return False
+    if not frappe.get_meta(doc.attached_to_doctype).has_field("amended_from"):
+        return False
+    amended_from = frappe.db.get_value(doc.attached_to_doctype, doc.attached_to_name, "amended_from")
+    return bool(amended_from and frappe.db.exists("File", {
+        "attached_to_doctype": doc.attached_to_doctype,
+        "attached_to_name": amended_from,
+        "file_url": doc.file_url,
+    }))
+
+
+def before_validate(doc, method):
+    # Frappe moves the disk file in File.validate, so a refused change must stop before that
+    if doc.is_new() or doc.is_folder:
+        return
+    before = doc.get_doc_before_save()
+    if before and cint(before.is_private) != cint(doc.is_private):
+        check_privacy(doc, get_file_name(doc), cint(doc.is_private))
+        if not cint(doc.is_private):
+            check_change_to_public(doc)
+
+
+def check_change_to_public(doc):
+    rule = get_file_rule(doc)[0]
+    if all(get_rule_public_rights(rule)):
+        return
+    frappe.throw(
+        _("{0}: you cannot make this file public. The rule that matches it must allow public "
+            "files for one of your roles.").format(get_file_name(doc)) + guide_link("public-files"),
+        title=_("Public File Not Allowed"))
+
+
 def check_moved_file(doc):
     """A File with no linked document must meet the rule of the folder that it moves to."""
     if doc.is_new() or doc.is_folder or doc.attached_to_doctype or not doc.has_value_changed("folder"):
         return
+    check_privacy(doc, get_file_name(doc), doc.is_private)
     rule = get_folder_rule(doc)
     if not rule:
         return
@@ -219,6 +264,10 @@ def check_public_allowed(doc, rule=None):
     # Anything else must be private. A folder has no content, so any user can create one.
     if doc.is_folder:
         return
+    if not is_private_file(doc) and has_winner(doc, PRIVATE_ONLY):
+        # check_privacy passed, so the caller confirmed the conversion
+        convert_to_private(doc, "a Private Only row requires a private file")
+        return
     doc_allowed, role_allowed = get_public_allowed(doc, rule)
     if doc_allowed == 1 and role_allowed == 1:
         return
@@ -228,7 +277,19 @@ def check_public_allowed(doc, rule=None):
         reason = f"{get_rule_label(rule)} does not allow public files"
     else:
         reason = f"{frappe.session.user} has no role for public files in {get_rule_label(rule)}"
+    if has_winner(doc, PUBLIC_ONLY):
+        winner = get_winner(get_scope(doc), get_file_name(doc))
+        # A private file is rejected too, so a conversion cannot help
+        frappe.throw(
+            _("{0}: you cannot attach this file. {1}, and private files of this type are rejected.").format(
+                get_file_name(doc), reason) + explain_winner(winner) + guide_link(RIGHTS_SECTION),
+            title=_("Public File Not Allowed"))
     convert_to_private(doc, reason)
+
+
+def has_winner(doc, privacy):
+    winner = get_winner(get_scope(doc), get_file_name(doc))
+    return bool(winner and winner.privacy == privacy)
 
 
 def convert_to_private(doc, reason):
@@ -282,6 +343,11 @@ def get_public_allowed(doc, rule=None):
     """Returns (doc_allowed, role_allowed) as 0 or 1."""
     if is_private_file(doc):
         return 1, 1
+    return get_rule_public_rights(rule)
+
+
+def get_rule_public_rights(rule):
+    """Returns (rule allows public files, user has a role for them) as 0 or 1."""
     if not rule:
         return 0, 0
     user_roles = frappe.get_roles(frappe.session.user)

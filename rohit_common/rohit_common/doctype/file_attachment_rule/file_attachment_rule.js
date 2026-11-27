@@ -18,13 +18,32 @@ frappe.ui.form.on('File Attachment Rule', {
 		show_site_size_limit(frm);
 		show_deletion_buttons(frm);
 		show_preview(frm);
+	},
+	before_save: function (frm) {
+		return confirm_conflicts(frm);
 	}
 });
+
+function confirm_conflicts(frm) {
+	return frappe.call({
+		method: 'rohit_common.rohit_common.doctype.file_attachment_rule.file_attachment_rule.get_conflict_warnings',
+		args: { doc: frm.doc }
+	}).then(r => {
+		if (!(r.message || []).length) return;
+		return new Promise(resolve => {
+			frappe.confirm(r.message.join('<br>') + '<br>' + __('Save the rule?'), resolve, () => {
+				frappe.validated = false;
+				resolve();
+			});
+		});
+	});
+}
 
 const DELETION = 'rohit_common.utils.rule_deletion.';
 
 function show_deletion_buttons(frm) {
-	if (frm.is_new() || !frm.doc.enabled || !frm.doc.delete_after_days) return;
+	let public_only = (frm.doc.specs || []).some(row => row.privacy === 'Public Only');
+	if (frm.is_new() || !frm.doc.enabled || !(frm.doc.delete_after_days || public_only)) return;
 	frm.add_custom_button(__('Dry Run Deletion'), () => {
 		if (frm.is_dirty()) {
 			frappe.msgprint(__('Save the rule first.'));
@@ -46,9 +65,10 @@ function approve_deletion(frm) {
 		return;
 	}
 	frappe.call({ method: DELETION + 'get_approval_summary', args: { rule: frm.doc.name } }).then(r => {
-		let message = __('Delete {0} files and recover {1}? Deleted files cannot be restored. '
-			+ 'To keep some files, click No, remove their rows from the CSV and attach it in Edited List.',
-			[r.message.files, r.message.size]);
+		let message = __('Delete {0} files, make {1} files public and recover {2}? Deleted files '
+			+ 'cannot be restored. A file made public gets a new link: links in text keep the old '
+			+ 'one and stop working. To change this, click No, edit the CSV and attach it in Edited List.',
+			[r.message.delete_files, r.message.publish_files, r.message.size]);
 		frappe.confirm(message, () => {
 			frappe.call({
 				method: DELETION + 'approve_deletion',

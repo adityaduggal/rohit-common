@@ -12,6 +12,8 @@ from frappe import _
 from frappe.core.doctype.file.file import get_max_file_size
 from frappe.utils import cint, cstr, escape_html
 
+from rohit_common.utils.file_privacy import (
+	ALL, PRIVATE_ONLY, check_privacy, get_winner, has_privacy_rows, parse_extensions)
 from rohit_common.utils.file_rules import get_matching_rule, get_rule_advice, get_rule_link
 from rohit_common.utils.guide_utils import guide_link
 
@@ -39,15 +41,17 @@ def check_upload(file_doc, file_name, rule, subject, is_private):
 			spec = match_spec(rule, file_name, subject, any_name=True)
 		if not spec:
 			_throw_wrong_name(rule, file_name, subject)
-		if spec.private_only and not is_private:
+		if not is_private and _is_row_private(spec, file_doc, file_name):
 			_throw_not_private(rule, file_name)
 	check_size(rule, spec, file_name, get_file_size(file_doc))
 
 
 def check_attachments(doc):
-	"""Throws if the files attached to doc do not meet its rule."""
+	"""Throws if the files attached to doc do not meet its rule, or a privacy row."""
 	rule = get_matching_rule(doc)
-	if not (rule and (rule.specs or rule.max_file_size)):
+	checks_rule = bool(rule and (rule.specs or rule.max_file_size))
+	checks_privacy = has_privacy_rows(doc.doctype)
+	if not (checks_rule or checks_privacy):
 		return
 	files = frappe.get_all(
 		"File",
@@ -56,6 +60,15 @@ def check_attachments(doc):
 	)
 	for file in files:
 		file.file_name = file.file_name or cstr(file.file_url).split("/")[-1]
+		file.attached_to_doctype = doc.doctype
+		if checks_privacy:
+			check_privacy(file, file.file_name, file.is_private)
+	if checks_rule:
+		_check_rule_files(rule, files, doc)
+
+
+def _check_rule_files(rule, files, doc):
+	for file in files:
 		file.spec = match_spec(rule, file.file_name, doc, file.content_hash) if rule.specs else None
 	unmatched = [file for file in files if rule.specs and not file.spec]
 	referenced = get_referenced_urls(rule, unmatched, doc)
@@ -70,7 +83,7 @@ def check_attachments(doc):
 				spec = match_spec(rule, file.file_name, doc, any_name=True)
 			if not spec:
 				_throw_wrong_name(rule, file.file_name, doc)
-			if spec.private_only and not file.is_private:
+			if not file.is_private and _is_row_private(spec, file, file.file_name):
 				_throw_not_private(rule, file.file_name)
 		check_size(rule, spec, file.file_name, file.file_size)
 	_check_counts(rule, counts, doc)
@@ -147,8 +160,18 @@ def get_file_size(file_doc):
 
 
 def get_extensions(spec):
-	parts = cstr(spec.allowed_extensions).split(",")
-	return [part.strip().lstrip(".").lower() for part in parts if part.strip(" .")]
+	"""Empty means any, also for *."""
+	extensions = parse_extensions(spec.allowed_extensions)
+	return [] if ALL in extensions else extensions
+
+
+def _is_row_private(spec, file_doc, file_name):
+	"""A Private Only row decides, unless privacy rows of all rules decide for this file."""
+	if spec.privacy != PRIVATE_ONLY:
+		return False
+	scope = ("DocType", file_doc.attached_to_doctype) if file_doc.attached_to_doctype \
+		else ("Folder", file_doc.folder)
+	return not get_winner(scope, file_name)
 
 
 def _original_names(file_name, content_hash):

@@ -45,6 +45,7 @@
   "approved_files",
   "approved_size",
   "deleted_files",
+  "published_files",
   "list_position",
   "approved_list",
   "approved_hash",
@@ -183,7 +184,8 @@
   {
    "fieldname": "allow_public",
    "fieldtype": "Check",
-   "label": "Allow Public Files"
+   "label": "Allow Public Files",
+   "description": "Only the roles of the rule that matches a document can attach public files to it, also when a Public Only row of another rule wins."
   },
   {
    "depends_on": "allow_public",
@@ -211,10 +213,11 @@
    "options": "Python"
   },
   {
-   "depends_on": "eval:doc.delete_after_days > 0",
+   "depends_on": "eval:doc.delete_after_days > 0 || (doc.specs || []).some(row => row.privacy === 'Public Only')",
    "fieldname": "sb_dry_run",
    "fieldtype": "Section Break",
-   "label": "Dry Run and Approval"
+   "label": "Dry Run and Approval",
+   "description": "Set Action in the CSV: Delete or Make Public. Empty keeps the file. If a Private Only row of a higher priority wins for an extension, no private file of that extension is listed."
   },
   {
    "fieldname": "dry_run_status",
@@ -327,6 +330,13 @@
    "read_only": 1
   },
   {
+   "fieldname": "published_files",
+   "fieldtype": "Int",
+   "label": "Published Files",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "list_position",
    "fieldtype": "Int",
    "hidden": 1,
@@ -380,7 +390,7 @@
   }
  ],
  "links": [],
- "modified": "2026-11-26 22:00:00.000000",
+ "modified": "2026-11-27 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "File Attachment Rule",
