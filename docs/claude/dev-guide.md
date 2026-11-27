@@ -12,15 +12,26 @@
 
 All commands run from the bench root, not from this app directory, using `bench`:
 
-- Run this app's tests: `bench --site <sitename> run-tests --skip-before-tests --app rohit_common`
-- Run a single test file: `bench --site <sitename> run-tests --skip-before-tests --module rohit_common.rohit_common.doctype.eway_bill.test_eway_bill`
-- Always use `--skip-before-tests`. See "Why `--skip-before-tests`" below.
+- Run this app's tests: `bench --site <sitename> run-tests --skip-before-tests --skip-test-records --app rohit_common`
+- Run a single test file: `bench --site <sitename> run-tests --skip-before-tests --skip-test-records --module rohit_common.rohit_common.doctype.eway_bill.test_eway_bill`
+- Always use `--skip-before-tests` and `--skip-test-records`. Do not use `--doctype`; use `--module`. See the two "Why" sections below.
 - Apply migrations (schema + `before_migrate` patches): `bench --site <sitename> migrate`
 - Open a bench Python console: `bench --site <sitename> console`
 - Site-local Python environment: `<bench-root>/env/bin/python`
 - Install or update this app's Python packages (`requirements.txt`, read by `setup.py`): `bench setup requirements --python`. A plain `bench migrate` does **not** install packages. Run this first after a pull that changes `requirements.txt` — e.g. the `backfill_signed_qr_code` patch fails migrate with these steps if `zxing-cpp` is missing. Keep `requirements.txt` compatible with Frappe/ERPNext `version-13` pins — see "Python requirements" in `CLAUDE.md`.
 
 There is no separate lint/build/frontend toolchain in this app — JS assets in `public/js/` are plain Desk form scripts loaded via `doctype_js` in `hooks.py`, not bundled.
+
+## Why `--skip-test-records`
+
+Without the flag, `--doctype` and `--app` make the Frappe test records of every linked DocType on the real site, and commit them. A test rollback does not remove them. The tests of this app make their own data.
+
+The run also fails. `sites/<site>/.test_log` lists the DocTypes whose test records exist, so Frappe does not make them again, also when the records are gone. Errors seen:
+
+- `LinkValidationError: Could not find Row #1: Role: _Test Role`
+- `MandatoryError` for `mobile_no` of `test@example.com`
+
+Do not delete `.test_log` to repair this. Add the flag.
 
 ## Why `--skip-before-tests`
 

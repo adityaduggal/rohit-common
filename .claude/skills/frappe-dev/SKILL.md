@@ -14,10 +14,10 @@ CLAUDE.md doesn't.
 
 ```bash
 # Full app test suite. Always use --skip-before-tests (docs/claude/dev-guide.md)
-bench --site <sitename> run-tests --skip-before-tests --app rohit_common
+bench --site <sitename> run-tests --skip-before-tests --skip-test-records --app rohit_common
 
 # Single test module
-bench --site <sitename> run-tests --skip-before-tests --module rohit_common.rohit_common.scheduled_tasks.test_delete_unneeded_files
+bench --site <sitename> run-tests --skip-before-tests --skip-test-records --module rohit_common.rohit_common.scheduled_tasks.test_delete_unneeded_files
 
 # Apply migrations / before_migrate patches
 bench --site <sitename> migrate

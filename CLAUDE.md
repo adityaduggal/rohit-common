@@ -19,6 +19,10 @@ Detailed guidance lives in `docs/claude/`, split by topic to keep this file shor
 - `docs/claude/architecture-transaction-lock.md` — the transaction view-lock feature (read-restriction on aged transactional docs), locked doctypes, bypass role, known gaps.
 - `docs/claude/architecture-gst-integration.md` — the `india_gst_api/` GST/ASP client layer, the WhiteBooks.in client and what each API family does, the async/background job pattern, and where custom DocTypes/validations live.
 
+## Tests
+
+Each `run-tests` command for the user has `--skip-before-tests --skip-test-records`, and uses `--module`, never `--doctype`. The reasons are in `docs/claude/dev-guide.md`.
+
 ## Python requirements
 
 On branch `version-13`, `requirements.txt` must stay compatible with `frappe/requirements.txt` and `erpnext/requirements.txt` on their `version-13` branches, so `pip install -e apps/frappe` reports no `rohit-common` conflict.
