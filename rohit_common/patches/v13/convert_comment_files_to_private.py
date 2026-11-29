@@ -10,6 +10,9 @@ lists the result of each file.
 Dry run, which only writes the CSV:
 bench --site <site> execute rohit_common.patches.v13.convert_comment_files_to_private.execute \
     --kwargs "{'dry_run': 1}"
+
+On a copy of the database without the files, add 'ignore_missing': 1 to the kwargs. The dry run
+then does not skip a file that is not on disk. Only a dry run accepts it.
 """
 from __future__ import unicode_literals
 
@@ -31,13 +34,16 @@ SKIP_TABLES = {"tabFile", "tabComment", "tabVersion", "tabError Log", "tabAccess
 REPORT_HEADER = ["Status", "Reason", "Old URL", "New URL", "File Records", "Documents", "Comments"]
 
 
-def execute(dry_run=0):
-	CommentFileConversion(cint(dry_run)).run()
+def execute(dry_run=0, ignore_missing=0):
+	if cint(ignore_missing) and not cint(dry_run):
+		frappe.throw("ignore_missing works only with dry_run")
+	CommentFileConversion(cint(dry_run), cint(ignore_missing)).run()
 
 
 class CommentFileConversion:
-	def __init__(self, dry_run):
+	def __init__(self, dry_run, ignore_missing=0):
 		self.dry_run = dry_run
+		self.ignore_missing = ignore_missing
 		self.records = _get_comment_files()
 		urls = set(self.records)
 		self.comments = _get_comment_use(urls)
@@ -76,7 +82,7 @@ class CommentFileConversion:
 			return "no comment with an existing document uses it"
 		if url in self.outside:
 			return "used outside comments: " + self.outside[url]
-		if not os.path.isfile(_get_path(url)):
+		if not self.ignore_missing and not os.path.isfile(_get_path(url)):
 			return "not on disk"
 		if url.startswith(PUBLIC_PREFIX) and os.path.exists(_get_path(PRIVATE_PREFIX + name)):
 			return "a private file with this name exists"
