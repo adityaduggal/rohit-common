@@ -18,3 +18,4 @@ rohit_common.patches.v13.set_version_days_to_keep
 rohit_common.patches.v13.shrink_database #2026-10-28
 rohit_common.patches.v13.move_file_settings_to_rules
 rohit_common.patches.v13.migrate_spec_privacy
+rohit_common.patches.v13.convert_comment_files_to_private #2026-11-28
