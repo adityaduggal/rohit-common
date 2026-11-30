@@ -3,6 +3,7 @@
 # For license information, please see license.txt
 from __future__ import unicode_literals
 
+import json
 import os
 from unittest.mock import patch
 
@@ -12,6 +13,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, get_files_path, nowdate
 
 from rohit_common.patches.v13 import migrate_spec_privacy, move_rule_targets
+from rohit_common.rohit_common.doctype.file_attachment_rule.file_attachment_rule import get_conflict_warnings
 from rohit_common.utils.file_checks import before_submit, match_spec
 from rohit_common.utils.file_rules import (
 	TARGET_TABLES, clear_rule_cache, get_matching_rule, get_targets)
@@ -132,6 +134,19 @@ class TestFileAttachmentRule(FrappeTestCase):
 		rule.reload()
 		self.assertEqual([row.document_type for row in rule.document_types], ["ToDo"])
 		self.assertEqual(rule.applies_to, "ToDo")
+
+	def test_new_rule_without_table_rows_saves(self):
+		# As the browser sends it: no key for a table without rows
+		values = {
+			"doctype": "File Attachment Rule",
+			"title": "Test Rule " + frappe.generate_hash(length=8),
+			"apply_to": "Folder",
+			"folders": [{"folder": "Home"}],
+			"enabled": 1,
+		}
+		self.assertEqual(get_conflict_warnings(json.dumps(values)), [])
+		rule = frappe.get_doc(values).insert(ignore_permissions=True)
+		self.assertEqual(rule.specs, [])
 
 	def test_valid_from_skips_older_documents(self):
 		self._rule(valid_from=add_days(nowdate(), 1))

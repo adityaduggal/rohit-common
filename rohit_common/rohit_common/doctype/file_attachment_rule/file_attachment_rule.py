@@ -29,6 +29,12 @@ TITLE_RE = re.compile(r"^[A-Za-z0-9 _-]{3,50}$")
 
 
 class FileAttachmentRule(Document):
+	def __setup__(self):
+		# The browser sends no key for a table without rows
+		for df in self.meta.get_table_fields():
+			if self.get(df.fieldname) is None:
+				self.set(df.fieldname, [])
+
 	def before_naming(self):
 		# A Document Naming Rule condition can read applies_to
 		self.set_applies_to()
