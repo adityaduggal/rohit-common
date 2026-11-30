@@ -67,3 +67,13 @@ On 2026-11-26 the live tables had these differences from the dump:
 | Leave Application | Wider decimals | None |
 | Leave Allocation | New columns `company`, `leave_policy_assignment`, wider decimals | Set `company` from the Employee (`set_company_in_leave_ledger_entry`) |
 | Salary Slip | New currency, base amount and year to date columns, wider columns | Set `currency`, `exchange_rate` and the base amounts (`updates_for_multi_currency_payroll`). The year to date, month to date and days columns stay 0 |
+
+## User guides
+
+`rohit_common/docs/user/*.md` are the guides for users. A `Help` button shows them in a desk dialog (`utils/guide_utils.py`, `public/js/file_attachment_guide.js`).
+
+- Write for the user of the form. Name the labels on the screen, not field names or code.
+- Each `##` heading is a collapsed section. Use only letters, digits and spaces in a heading, so the link anchor is the same on GitHub and in the dialog.
+- Settings depend on each other. Link the guides: `[text](navbar.md#desk-navbar-colors)` for another guide, `[text](#brand)` for the same guide. Link only to a `##` section.
+- A new guide needs its file name in `GUIDES` and a `Help` button: `rohit_common.add_guide_button(frm, "<name>")`.
+- When you change a field of a settings form, change its guide. `TestUserGuides` checks the links and the `Rohit Settings` labels.

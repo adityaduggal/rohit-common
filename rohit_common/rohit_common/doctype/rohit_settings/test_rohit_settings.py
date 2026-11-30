@@ -3,6 +3,7 @@
 # See license.txt
 from __future__ import unicode_literals
 
+import re
 import unittest
 
 import frappe
@@ -126,3 +127,39 @@ class TestNavbarColors(unittest.TestCase):
     def test_boot_skips_value_that_is_not_hex(self):
         frappe.db.set_value("Color", self.color_name, "color", "red; } body {")
         self.assertEqual(self.boot_colors(), {})
+
+
+class TestUserGuides(unittest.TestCase):
+    def pages(self):
+        from rohit_common.utils.guide_utils import GUIDES, get_guide
+
+        return {guide: get_guide(guide) for guide in GUIDES}
+
+    def test_links_between_guides_point_to_a_section(self):
+        pages = self.pages()
+        links = [link for html in pages.values()
+            for link in re.findall(r'data-guide="([a-z-]+)" data-section="([a-z0-9-]*)"', html)]
+        self.assertTrue(links)
+        for guide, section in links:
+            if section:
+                self.assertIn('<details data-guide-section="{}">'.format(section), pages[guide],
+                    "{}.md#{}".format(guide, section))
+
+    def test_no_markdown_link_is_left(self):
+        for guide, html in self.pages().items():
+            self.assertNotRegex(html, r'href="[^"]*\.md', guide)
+
+    def test_rohit_settings_guide_names_each_field(self):
+        html = self.pages()["rohit-settings"]
+        skip = ("Section Break", "Column Break")
+        for df in frappe.get_meta("Rohit Settings").fields:
+            # The guide shows the API keys as one table of services
+            if df.fieldtype in skip or "client_" in df.fieldname:
+                continue
+            self.assertIn("<strong>{}</strong>".format(df.label), html)
+
+    def test_unknown_guide_throws(self):
+        from rohit_common.utils.guide_utils import get_guide
+
+        with self.assertRaises(frappe.ValidationError):
+            get_guide("../hooks")

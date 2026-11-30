@@ -446,7 +446,7 @@ Only the Action column and removed rows have an effect. Other changes in the CSV
 
 ### Large rules
 
-A dry run stops at 20,000 listed files, or after **Dry Run Minutes** (Rohit Settings, section **File Deletion**, default 10). It saves the list found so far, and **Dry Run Coverage** starts with **Partial**.
+A dry run stops at 20,000 listed files, or after **Dry Run Minutes** ([Rohit Settings, section **File Deletion**](rohit-settings.md#file-deletion), default 10). It saves the list found so far, and **Dry Run Coverage** starts with **Partial**.
 
 1. Approve the list, if you want to delete these files.
 2. Wait until the status is **Completed**. A new dry run removes the approval and the old list.
@@ -478,7 +478,7 @@ A removed file is kept in this run. The next dry run lists it again. To keep a f
 
 - A job starts at 3:00 and deletes only the approved files, in batches.
 - It stops after the run time and goes on the next night. A large first list can need several nights.
-- **Rohit Settings**, section **File Deletion**, sets the batch size (default 500) and the run time (default 30 minutes).
+- [**Rohit Settings**, section **File Deletion**](rohit-settings.md#file-deletion), sets the batch size (default 500) and the run time (default 30 minutes).
 - Each file is checked again before it is deleted or made public. It is kept if the rule no longer matches, the condition is no longer true, or it is now an archive file.
 - When the list is finished, the status is **Completed**. Files that become old later need a new dry run and approval.
 

@@ -131,7 +131,9 @@ doctype_js = {
     "Address": "public/js/address.js",
     "Asset": "public/js/asset.js",
     "Contact": "public/js/contact.js",
+    "Navbar Settings": "public/js/navbar_settings.js",
     "Sales Taxes and Charges Template": "public/js/stct.js",
+    "Website Settings": "public/js/website_settings.js",
 }
 
 # Document Events
