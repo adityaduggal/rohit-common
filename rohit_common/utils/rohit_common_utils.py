@@ -8,6 +8,23 @@ import time
 import frappe
 from frappe.utils import get_files_path
 
+NAVBAR_COLOR_FIELDS = ("navbar_color", "navbar_text_color")
+HEX_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3}){1,2}")
+
+
+def extend_bootinfo(bootinfo):
+    """
+    Sends the desk navbar colors of this site to the browser
+    """
+    colors = {}
+    for field in NAVBAR_COLOR_FIELDS:
+        link = frappe.db.get_single_value("Rohit Settings", field, cache=False)
+        value = frappe.db.get_value("Color", link, "color") if link else None
+        # The value goes into CSS and a Color record can change at any time, so only hex passes
+        if value and HEX_COLOR.fullmatch(value):
+            colors[field] = value
+    bootinfo.navbar_colors = colors
+
 
 def check_or_rename_doc(document, backend):
     """

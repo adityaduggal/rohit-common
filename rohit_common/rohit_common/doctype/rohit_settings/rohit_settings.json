@@ -10,6 +10,10 @@
   "cb_file_deletion",
   "file_deletion_minutes",
   "file_dry_run_minutes",
+  "sb_navbar",
+  "navbar_color",
+  "cb_navbar",
+  "navbar_text_color",
   "sb2",
   "max_days_to_keep_version",
   "auto_delete_from_version",
@@ -94,6 +98,29 @@
    "fieldtype": "Int",
    "label": "Dry Run Minutes",
    "non_negative": 1
+  },
+  {
+   "fieldname": "sb_navbar",
+   "fieldtype": "Section Break",
+   "label": "Desk Navbar"
+  },
+  {
+   "description": "Background of the desk navbar in the light theme. Empty keeps the standard color.",
+   "fieldname": "navbar_color",
+   "fieldtype": "Link",
+   "label": "Navbar Color",
+   "options": "Color"
+  },
+  {
+   "fieldname": "cb_navbar",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Text and icons of the desk navbar in the light theme. Empty keeps the standard color.",
+   "fieldname": "navbar_text_color",
+   "fieldtype": "Link",
+   "label": "Navbar Text Color",
+   "options": "Color"
   },
   {
    "collapsible": 1,
@@ -380,7 +407,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-26 22:00:00.000000",
+ "modified": "2026-12-01 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "Rohit Settings",

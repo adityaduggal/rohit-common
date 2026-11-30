@@ -95,3 +95,34 @@ class TestRohitSettings(unittest.TestCase):
         good = frappe._dict(auto_delete_from_version=[
             frappe._dict(document_type="Route History", days_to_keep=30)])
         RohitSettings.validate_version_days(good)
+
+
+class TestNavbarColors(unittest.TestCase):
+    color_name = "_Test Navbar Color"
+
+    def setUp(self):
+        frappe.get_doc(
+            {"doctype": "Color", "__newname": self.color_name, "color": "#1a2b3c"}
+        ).insert(ignore_permissions=True)
+        self.link("navbar_color", self.color_name)
+        self.link("navbar_text_color", None)
+
+    def tearDown(self):
+        frappe.db.rollback()
+
+    def link(self, field, color_name):
+        frappe.db.set_value("Rohit Settings", "Rohit Settings", field, color_name)
+
+    def boot_colors(self):
+        from rohit_common.utils.rohit_common_utils import extend_bootinfo
+
+        bootinfo = frappe._dict()
+        extend_bootinfo(bootinfo)
+        return bootinfo.navbar_colors
+
+    def test_boot_has_only_linked_colors(self):
+        self.assertEqual(self.boot_colors(), {"navbar_color": "#1a2b3c"})
+
+    def test_boot_skips_value_that_is_not_hex(self):
+        frappe.db.set_value("Color", self.color_name, "color", "red; } body {")
+        self.assertEqual(self.boot_colors(), {})

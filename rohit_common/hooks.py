@@ -29,7 +29,11 @@ override_whitelisted_methods = {  # Below mentod would also take into account th
 app_include_js = [
     "/assets/rohit_common/js/file_uploader_search.js",
     "/assets/rohit_common/js/file_attachment_guide.js",
+    "/assets/rohit_common/js/navbar_color.js",
 ]
+
+# Adds the desk navbar colors of Rohit Settings to the boot data
+extend_bootinfo = "rohit_common.utils.rohit_common_utils.extend_bootinfo"
 
 # include js, css files in header of web template
 # web_include_css = "/assets/rohit_common/css/rohit_common.css"
