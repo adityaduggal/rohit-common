@@ -7,9 +7,10 @@
  "field_order": [
   "title",
   "apply_to",
-  "document_type",
-  "folder",
+  "document_types",
+  "folders",
   "include_subfolders",
+  "applies_to",
   "cb1",
   "enabled",
   "priority",
@@ -74,23 +75,20 @@
   },
   {
    "depends_on": "eval:doc.apply_to != 'Folder'",
-   "fieldname": "document_type",
-   "fieldtype": "Link",
-   "in_list_view": 1,
-   "in_standard_filter": 1,
-   "label": "Document Type",
+   "fieldname": "document_types",
+   "fieldtype": "Table MultiSelect",
+   "label": "Document Types",
    "mandatory_depends_on": "eval:doc.apply_to != 'Folder'",
-   "options": "DocType"
+   "options": "File Attachment Rule DocType"
   },
   {
    "depends_on": "eval:doc.apply_to == 'Folder'",
    "description": "Applies to files with no linked document.",
-   "fieldname": "folder",
-   "fieldtype": "Link",
-   "in_list_view": 1,
-   "label": "Folder",
+   "fieldname": "folders",
+   "fieldtype": "Table MultiSelect",
+   "label": "Folders",
    "mandatory_depends_on": "eval:doc.apply_to == 'Folder'",
-   "options": "File"
+   "options": "File Attachment Rule Folder"
   },
   {
    "default": "1",
@@ -98,6 +96,16 @@
    "fieldname": "include_subfolders",
    "fieldtype": "Check",
    "label": "Include Subfolders"
+  },
+  {
+   "depends_on": "eval:false",
+   "fieldname": "applies_to",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Applies To",
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "fieldname": "cb1",
@@ -390,7 +398,7 @@
   }
  ],
  "links": [],
- "modified": "2026-11-27 12:00:00.000000",
+ "modified": "2026-12-01 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "File Attachment Rule",
@@ -409,7 +417,7 @@
    "write": 1
   }
  ],
- "search_fields": "title,document_type,folder",
+ "search_fields": "title,applies_to",
  "sort_field": "modified",
  "sort_order": "DESC",
  "title_field": "title",

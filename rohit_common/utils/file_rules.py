@@ -16,6 +16,30 @@ RULE = "File Attachment Rule"
 SPEC = "File Attachment Rule Spec"
 CACHE_KEY = "file_attachment_rules"
 CONDITION_SECTION = "how-to-write-python-conditions"
+# {kind: (child DocType, table field of the rule, link field of the child)}
+TARGET_TABLES = {
+	"DocType": ("File Attachment Rule DocType", "document_types", "document_type"),
+	"Folder": ("File Attachment Rule Folder", "folders", "folder"),
+}
+
+
+def get_target_kind(rule):
+	return "Folder" if rule.apply_to == "Folder" else "DocType"
+
+
+def get_targets(rule):
+	"""The DocTypes or folders of a rule document, without duplicates."""
+	_child, fieldname, key = TARGET_TABLES[get_target_kind(rule)]
+	return list(dict.fromkeys(row.get(key) for row in rule.get(fieldname) or [] if row.get(key)))
+
+
+def find_rules_with_targets(kind, targets):
+	"""The names of the rules, also disabled ones, that have one of the DocTypes or folders."""
+	if not targets:
+		return set()
+	child, fieldname, key = TARGET_TABLES[kind]
+	return set(frappe.get_all(child, filters={"parenttype": RULE, "parentfield": fieldname,
+		key: ["in", list(targets)]}, pluck="parent"))
 
 
 def get_matching_rule(doc):
@@ -142,7 +166,7 @@ def get_rule_link(rule):
 	return get_link_to_form(RULE, rule.name, label)
 
 
-def get_rule_advice(rule):
+def get_rule_advice(rule, doctype):
 	"""Says how to get a rule that accepts the file, as safe HTML. Folder rules get no advice."""
 	if rule.apply_to == "Folder":
 		return ""
@@ -152,7 +176,7 @@ def get_rule_advice(rule):
 	else:
 		advice = _("If this rule is wrong for this document, ask a System Manager to change it or "
 			"to make a new rule.")
-	if frappe.get_meta(rule.document_type).is_submittable:
+	if frappe.get_meta(doctype).is_submittable:
 		advice += " " + _("You cannot submit the document until its files meet a rule.")
 	return "<p>{0}</p>".format(advice)
 
@@ -177,18 +201,33 @@ def _load_rule_map():
 		return rule_map
 	rules = frappe.get_all(
 		RULE, filters={"enabled": 1},
-		fields=["name", "apply_to", "document_type", "folder", "include_subfolders", "priority"],
+		fields=["name", "apply_to", "include_subfolders", "priority"],
 		order_by="priority desc, name asc")
+	targets = _load_targets([row.name for row in rules])
 	for row in rules:
-		if row.apply_to == "Folder":
-			rule_map["Folder"].setdefault(row.folder, []).append((row.name, row.include_subfolders))
-		else:
-			rule_map["DocType"].setdefault(row.document_type, []).append(row.name)
-	_add_privacy_rows(rule_map["Privacy"], {row.name: row for row in rules})
+		for target in targets[get_target_kind(row)].get(row.name, []):
+			if row.apply_to == "Folder":
+				rule_map["Folder"].setdefault(target, []).append((row.name, row.include_subfolders))
+			else:
+				rule_map["DocType"].setdefault(target, []).append(row.name)
+	_add_privacy_rows(rule_map["Privacy"], {row.name: row for row in rules}, targets)
 	return rule_map
 
 
-def _add_privacy_rows(privacy_map, rules):
+def _load_targets(rule_names):
+	"""{kind: {rule name: [DocType or folder]}}"""
+	targets = {kind: {} for kind in TARGET_TABLES}
+	if not rule_names:
+		return targets
+	for kind, (child, fieldname, key) in TARGET_TABLES.items():
+		for row in frappe.get_all(
+				child, filters={"parenttype": RULE, "parentfield": fieldname, "parent": ["in", rule_names]},
+				fields=["parent", key], order_by="parent, idx"):
+			targets[kind].setdefault(row.parent, []).append(row.get(key))
+	return targets
+
+
+def _add_privacy_rows(privacy_map, rules, targets):
 	# file_privacy imports this module
 	from rohit_common.utils.file_privacy import ANY, parse_extensions
 
@@ -199,17 +238,19 @@ def _add_privacy_rows(privacy_map, rules):
 				"privacy": ["not in", ["", ANY]]},
 			fields=["parent", "idx", "privacy", "allowed_extensions"], order_by="parent, idx"):
 		rule = rules[spec.parent]
-		apply_to = "Folder" if rule.apply_to == "Folder" else "DocType"
-		target = rule.folder if apply_to == "Folder" else rule.document_type
-		privacy_map[apply_to].setdefault(target, []).append(frappe._dict(
-			rule=rule.name, idx=spec.idx, privacy=spec.privacy, priority=rule.priority or 0,
-			extensions=parse_extensions(spec.allowed_extensions), folder=rule.folder,
-			include_subfolders=rule.include_subfolders))
+		kind = get_target_kind(rule)
+		for target in targets[kind].get(rule.name, []):
+			privacy_map[kind].setdefault(target, []).append(frappe._dict(
+				rule=rule.name, idx=spec.idx, privacy=spec.privacy, priority=rule.priority or 0,
+				extensions=parse_extensions(spec.allowed_extensions),
+				folder=target if kind == "Folder" else None,
+				include_subfolders=rule.include_subfolders))
 
 
 def _has_rule_table():
 	# Hooks also run during migrate, before the schema is up to date
-	return frappe.db.table_exists(RULE) and frappe.db.has_column(RULE, "apply_to")
+	return frappe.db.table_exists(RULE) and frappe.db.has_column(RULE, "apply_to") \
+		and all(frappe.db.table_exists(child) for child, _field, _key in TARGET_TABLES.values())
 
 
 def _applies(rule, doc):

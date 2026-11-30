@@ -11,14 +11,23 @@ from frappe.core.doctype.file.file import get_max_file_size
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, get_files_path, nowdate
 
-from rohit_common.patches.v13 import migrate_spec_privacy
+from rohit_common.patches.v13 import migrate_spec_privacy, move_rule_targets
 from rohit_common.utils.file_checks import before_submit, match_spec
-from rohit_common.utils.file_rules import clear_rule_cache, get_matching_rule
+from rohit_common.utils.file_rules import (
+	TARGET_TABLES, clear_rule_cache, get_matching_rule, get_targets)
 from rohit_common.utils.guide_utils import get_file_attachment_guide
 from rohit_common.utils.query_guard import assert_max_queries
 
 TEST_USER = "test-file-rule@example.com"
 MARK = "attachment-rule-test"
+
+
+def _with_target_rows(values):
+	"""A test names the targets. The rule needs child rows."""
+	for kind, (_child, fieldname, key) in TARGET_TABLES.items():
+		if fieldname in values:
+			values[fieldname] = [{key: target} for target in values[fieldname]]
+	return values
 
 
 class TestFileAttachmentRule(FrappeTestCase):
@@ -51,12 +60,12 @@ class TestFileAttachmentRule(FrappeTestCase):
 		values = {
 			"doctype": "File Attachment Rule",
 			"title": "Test Rule " + frappe.generate_hash(length=8),
-			"document_type": "ToDo",
+			"document_types": ["ToDo"],
 			"enabled": 1,
 			"specs": [{"label": "2D", "name_pattern": "{name}-2D", "allowed_extensions": "pdf, DWG"}],
 		}
 		values.update(kwargs)
-		return frappe.get_doc(values).insert(ignore_permissions=True)
+		return frappe.get_doc(_with_target_rows(values)).insert(ignore_permissions=True)
 
 	def _attach(self, file_name, is_private=1, content=None):
 		return frappe.get_doc({
@@ -74,6 +83,56 @@ class TestFileAttachmentRule(FrappeTestCase):
 		self._rule(priority=9, condition='doc.description == "other"')
 		self.assertEqual(get_matching_rule(self.todo).name, high.name)
 
+	def test_one_rule_applies_to_each_document_type(self):
+		rule = self._rule(document_types=["ToDo", "Note", "ToDo"], specs=[])
+		self.assertEqual(get_targets(rule), ["ToDo", "Note"])
+		self.assertEqual(rule.applies_to, "ToDo, Note")
+		note = frappe.get_doc({"doctype": "Note", "title": MARK + frappe.generate_hash(length=8)}).insert(
+			ignore_permissions=True)
+		for doc in (self.todo, note):
+			self.assertEqual(get_matching_rule(doc).name, rule.name)
+
+	def test_fields_must_exist_on_every_document_type(self):
+		for values in (
+				{"condition": 'doc.status == "Open"', "specs": []},
+				{"specs": [{"name_pattern": "{status}"}]}):
+			frappe.clear_messages()
+			with self.assertRaises(frappe.ValidationError, msg=str(values)) as ctx:
+				self._rule(document_types=["ToDo", "Note"], **values)
+			self.assertIn("Note", str(ctx.exception))
+
+	def test_same_title_cannot_share_a_target(self):
+		self._rule(title="Shared Title", document_types=["ToDo", "Note"], specs=[])
+		self._rule(title="Shared Title", document_types=["Event"], specs=[])
+		with self.assertRaises(frappe.ValidationError):
+			self._rule(title="Shared Title", document_types=["Contact", "Note"], specs=[])
+
+	def test_one_folder_rule_applies_to_each_folder(self):
+		first, second = self._folder("Home"), self._folder("Home")
+		self._rule(apply_to="Folder", folders=[first, second], document_types=[],
+			specs=[{"allowed_extensions": "pdf"}])
+		for folder in (first, second):
+			with self.assertRaises(frappe.ValidationError, msg=folder):
+				self._file(folder, "a.txt")
+
+	def test_nested_folders_need_no_include_subfolders(self):
+		parent = self._folder("Home")
+		folders = [parent, self._folder(parent)]
+		values = {"apply_to": "Folder", "folders": folders, "document_types": [], "specs": []}
+		with self.assertRaises(frappe.ValidationError):
+			self._rule(include_subfolders=1, **values)
+		self._rule(include_subfolders=0, **values)
+
+	def test_patch_copies_the_old_target_once(self):
+		rule = self._rule()
+		frappe.db.delete("File Attachment Rule DocType", {"parent": rule.name})
+		old = [frappe._dict(name=rule.name, apply_to="DocType", document_type="ToDo", folder=None)]
+		move_rule_targets.copy_targets(old)
+		move_rule_targets.copy_targets(old)
+		rule.reload()
+		self.assertEqual([row.document_type for row in rule.document_types], ["ToDo"])
+		self.assertEqual(rule.applies_to, "ToDo")
+
 	def test_valid_from_skips_older_documents(self):
 		self._rule(valid_from=add_days(nowdate(), 1))
 		self.assertIsNone(get_matching_rule(self.todo))
@@ -90,13 +149,15 @@ class TestFileAttachmentRule(FrappeTestCase):
 				{"specs": [{"min_count": 2, "max_count": 1}]},
 				{"delete_after_days": 10},
 				{"deletion_condition": "doc.status == 'Closed'"},
-				{"document_type": "Has Role"},
+				{"document_types": ["Has Role"]},
+				{"document_types": ["ToDo", "Has Role"]},
+				{"document_types": []},
 				{"title": "No/Slash"},
 				{"title": "x" * 51},
 				{"max_file_size": get_max_file_size() + 1},
 				{"specs": [{"max_file_size": -1}]},
-				{"apply_to": "Folder", "folder": "Home", "specs": [{"name_pattern": "{name}"}]},
-				{"apply_to": "Folder", "folder": "Home", "specs": [{"min_count": 1}]}):
+				{"apply_to": "Folder", "folders": ["Home"], "specs": [{"name_pattern": "{name}"}]},
+				{"apply_to": "Folder", "folders": ["Home"], "specs": [{"min_count": 1}]}):
 			with self.assertRaises(frappe.ValidationError, msg=str(values)):
 				self._rule(**values)
 
@@ -243,7 +304,7 @@ class TestFileAttachmentRule(FrappeTestCase):
 		self.assertEqual(doc.is_private, 0)
 
 	def test_single_doctype_can_allow_public_files(self):
-		self._rule(document_type="Website Settings", specs=[], allow_public=1,
+		self._rule(document_types=["Website Settings"], specs=[], allow_public=1,
 			roles=[{"role": "System Manager"}])
 		doc = frappe.get_doc({"doctype": "File", "file_name": MARK + "-web.txt", "is_private": 0,
 			"content": frappe.generate_hash(), "attached_to_doctype": "Website Settings",
@@ -289,7 +350,7 @@ class TestFileAttachmentRule(FrappeTestCase):
 	def _folder_rule(self, folder, priority=0, delete_after_days=0, deletion_condition=None,
 			include_subfolders=1, allowed_extensions=None):
 		specs = [{"allowed_extensions": allowed_extensions}] if allowed_extensions else []
-		return self._rule(apply_to="Folder", folder=folder, document_type=None, priority=priority,
+		return self._rule(apply_to="Folder", folders=[folder], priority=priority,
 			delete_after_days=delete_after_days, deletion_condition=deletion_condition,
 			include_subfolders=include_subfolders, specs=specs)
 

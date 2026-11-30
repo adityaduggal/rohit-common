@@ -32,7 +32,7 @@ class TestRuleDeletion(FrappeTestCase):
 		self.todo = self._todo("Closed")
 		self.rule = frappe.get_doc({
 			"doctype": RULE, "title": "Test " + frappe.generate_hash(length=8), "enabled": 1,
-			"document_type": "ToDo", "condition": 'doc.description == "{}"'.format(MARK),
+			"document_types": [{"document_type": "ToDo"}], "condition": 'doc.description == "{}"'.format(MARK),
 			"delete_after_days": 30, "deletion_condition": 'doc.status == "Closed"',
 		}).insert(ignore_permissions=True)
 
@@ -191,11 +191,42 @@ class TestRuleDeletion(FrappeTestCase):
 		due = self._age(frappe.get_doc({"doctype": "File", "file_name": "tmp.txt", "is_private": 1,
 			"folder": folder.name, "content": frappe.generate_hash()}).insert(ignore_permissions=True))
 		self.rule = frappe.get_doc({"doctype": RULE, "title": "Test " + frappe.generate_hash(length=8),
-			"enabled": 1, "apply_to": "Folder", "folder": folder.name,
+			"enabled": 1, "apply_to": "Folder", "folders": [{"folder": folder.name}],
 			"delete_after_days": 30}).insert(ignore_permissions=True)
 		rule = self._dry_run()
 		self.assertEqual(rule.dry_run_files, 1)
 		self.assertIn(due.name, self._list_content(rule))
+
+	def test_documents_with_the_same_name_use_their_own_doctype(self):
+		note = frappe.get_doc({"doctype": "Note", "title": self.todo.name, "content": MARK}).insert(
+			ignore_permissions=True)
+		self.assertEqual(note.name, self.todo.name)
+		# Only the ToDo meets the Deletion Condition
+		self.rule.update({"condition": None,
+			"deletion_condition": 'doc.doctype == "ToDo" and doc.name == "{}"'.format(self.todo.name)})
+		self.rule.append("document_types", {"document_type": "Note"})
+		self.rule.save(ignore_permissions=True)
+		due = self._old_file(self.todo)
+		kept = self._age(frappe.get_doc({"doctype": "File", "file_name": MARK + "-note.txt",
+			"is_private": 1, "content": frappe.generate_hash(), "attached_to_doctype": "Note",
+			"attached_to_name": note.name}).insert(ignore_permissions=True))
+		content = self._list_content(self._dry_run())
+		self.assertIn(due.name, content)
+		self.assertNotIn(kept.name, content)
+
+	def test_target_change_removes_the_approval(self):
+		self._old_file(self.todo)
+		rule = self._dry_run()
+		self._approve(rule)
+		rule.reload()
+		rule.append("document_types", {"document_type": "Note"})
+		rule.save(ignore_permissions=True)
+		self.assertFalse(frappe.db.get_value(RULE, rule.name, "dry_run_status"))
+
+	def test_rule_without_targets_lists_nothing(self):
+		self._old_file(self.todo)
+		self.rule.set("document_types", [])
+		self.assertEqual(rule_deletion.get_old_files(self.rule), [])
 
 	def test_zero_days_lists_new_private_files_with_blank_action(self):
 		# A Public Only rule refuses new private files, so make the file first

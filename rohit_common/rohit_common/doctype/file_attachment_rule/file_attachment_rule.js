@@ -3,13 +3,13 @@
 
 frappe.ui.form.on('File Attachment Rule', {
 	setup: function (frm) {
-		frm.set_query('document_type', function () {
+		frm.set_query('document_types', function () {
 			return { filters: { istable: 0, name: ['!=', 'File'] } };
 		});
 		frm.set_query('referenced_doctypes', function () {
 			return { filters: { istable: 0, name: ['!=', 'File'] } };
 		});
-		frm.set_query('folder', function () {
+		frm.set_query('folders', function () {
 			return { filters: { is_folder: 1 } };
 		});
 	},

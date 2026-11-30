@@ -42,7 +42,7 @@ def check_upload(file_doc, file_name, rule, subject, is_private):
 		if not spec:
 			_throw_wrong_name(rule, file_name, subject)
 		if not is_private and _is_row_private(spec, file_doc, file_name):
-			_throw_not_private(rule, file_name)
+			_throw_not_private(rule, file_name, subject.doctype)
 	check_size(rule, spec, file_name, get_file_size(file_doc))
 
 
@@ -84,7 +84,7 @@ def _check_rule_files(rule, files, doc):
 			if not spec:
 				_throw_wrong_name(rule, file.file_name, doc)
 			if not file.is_private and _is_row_private(spec, file, file.file_name):
-				_throw_not_private(rule, file.file_name)
+				_throw_not_private(rule, file.file_name, doc.doctype)
 		check_size(rule, spec, file.file_name, file.file_size)
 	_check_counts(rule, counts, doc)
 
@@ -269,15 +269,15 @@ def _throw_wrong_name(rule, file_name, doc):
 	frappe.throw(
 		_("File {0} does not match {1}. Expected one of:<br>{2}").format(
 			escape_html(file_name), get_rule_link(rule), expected)
-		+ get_rule_advice(rule) + guide_link(SPEC_SECTION),
+		+ get_rule_advice(rule, doc.doctype) + guide_link(SPEC_SECTION),
 		title=_("Wrong Attachment Name"))
 
 
-def _throw_not_private(rule, file_name):
+def _throw_not_private(rule, file_name, doctype):
 	frappe.throw(
 		_("File {0} must be private ({1}).").format(
 			escape_html(file_name), get_rule_link(rule))
-		+ get_rule_advice(rule) + guide_link(SPEC_SECTION),
+		+ get_rule_advice(rule, doctype) + guide_link(SPEC_SECTION),
 		title=_("Attachment Must Be Private"))
 
 

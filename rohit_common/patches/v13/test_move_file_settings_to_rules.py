@@ -7,7 +7,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from rohit_common.patches.v13.move_file_settings_to_rules import TITLE, create_rules, to_python_condition
-from rohit_common.utils.file_rules import RULE, clear_rule_cache
+from rohit_common.utils.file_rules import RULE, clear_rule_cache, find_rules_with_targets
 
 
 class TestMoveFileSettingsToRules(FrappeTestCase):
@@ -37,7 +37,7 @@ class TestMoveFileSettingsToRules(FrappeTestCase):
 		create_rules(["System Manager"], ["ToDo"], rows)
 		create_rules(["System Manager"], ["ToDo"], rows)
 		self.assertEqual(frappe.db.count(RULE, {"title": TITLE}), 2)
-		rule = frappe.get_doc(RULE, frappe.db.get_value(RULE, {"title": TITLE, "document_type": "ToDo"}))
+		rule = self._todo_rule()
 		self.assertEqual((rule.allow_public, rule.delete_after_days), (1, 90))
 		self.assertEqual(rule.deletion_condition, 'doc.status == "Closed"')
 		self.assertEqual([row.role for row in rule.roles], ["System Manager"])
@@ -45,5 +45,9 @@ class TestMoveFileSettingsToRules(FrappeTestCase):
 	def test_unsafe_condition_creates_no_deletion(self):
 		rows = [frappe._dict(document_type="ToDo", days_to_keep=90, doctype_conditions="no_field = 1")]
 		create_rules([], [], rows)
-		self.assertEqual(
-			frappe.db.get_value(RULE, {"title": TITLE, "document_type": "ToDo"}, "delete_after_days"), 0)
+		self.assertEqual(self._todo_rule().delete_after_days, 0)
+
+	def _todo_rule(self):
+		migrated = frappe.get_all(RULE, filters={"title": TITLE}, pluck="name")
+		name = find_rules_with_targets("DocType", ["ToDo"]).intersection(migrated).pop()
+		return frappe.get_doc(RULE, name)

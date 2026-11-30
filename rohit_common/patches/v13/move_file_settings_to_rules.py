@@ -13,7 +13,8 @@ import frappe
 from frappe.model import default_fields
 
 from rohit_common.rohit_common.validations.transaction_lock import _coerce_value, parse_conditions
-from rohit_common.utils.file_rules import RULE, clear_rule_cache
+from rohit_common.utils.file_rules import (
+	RULE, TARGET_TABLES, clear_rule_cache, find_rules_with_targets)
 
 TITLE = "Migrated Settings"
 NUMBER_TYPES = ("Check", "Int", "Float", "Currency", "Percent")
@@ -22,7 +23,8 @@ TEXT_TYPES = ("Data", "Select", "Link", "Small Text", "Text", "Long Text", "Read
 
 def execute():
 	# v13 runs patches before the schema sync
-	for doctype in ("file_attachment_rule_spec", "file_attachment_rule"):
+	for doctype in ("file_attachment_rule_spec", "file_attachment_rule_doctype",
+			"file_attachment_rule_folder", "file_attachment_rule"):
 		frappe.reload_doc("rohit_common", "doctype", doctype)
 	clear_rule_cache()
 	create_rules(
@@ -40,18 +42,18 @@ def create_rules(roles, public_doctypes, deletion_rows):
 				or doctype == "File":
 			_warn("{0} cannot have a File Attachment Rule. Its settings are not moved.".format(doctype))
 			continue
-		values = {"apply_to": "DocType", "document_type": doctype}
+		values = {}
 		if doctype in public_doctypes:
 			values.update(_public_values(roles))
 		values.update(_deletion_values(
 			doctype, [row for row in deletion_rows if row.document_type == doctype]))
-		_insert_rule(values, {"document_type": doctype})
+		_insert_rule(values, "DocType", doctype)
 	# Files with no linked document could be public for these roles
 	home = frappe.db.get_value("File", {"is_home_folder": 1})
 	if roles and home:
-		values = {"apply_to": "Folder", "folder": home, "include_subfolders": 1}
+		values = {"include_subfolders": 1}
 		values.update(_public_values(roles))
-		_insert_rule(values, {"folder": home})
+		_insert_rule(values, "Folder", home)
 
 
 def to_python_condition(doctype, condition):
@@ -123,12 +125,15 @@ def _public_values(roles):
 	return {"allow_public": 1, "roles": [{"role": role} for role in roles]}
 
 
-def _insert_rule(values, target):
-	if frappe.db.exists(RULE, dict(target, title=TITLE)):
+def _insert_rule(values, kind, target):
+	migrated = frappe.get_all(RULE, filters={"title": TITLE}, pluck="name")
+	if find_rules_with_targets(kind, [target]).intersection(migrated):
 		return
-	values.update({"doctype": RULE, "title": TITLE, "enabled": 1, "priority": 0})
+	_child, fieldname, key = TARGET_TABLES[kind]
+	values.update({"doctype": RULE, "title": TITLE, "enabled": 1, "priority": 0,
+		"apply_to": kind, fieldname: [{key: target}]})
 	rule = frappe.get_doc(values).insert(ignore_permissions=True)
-	print("Created {0} {1} for {2}".format(RULE, rule.name, list(target.values())[0]))
+	print("Created {0} {1} for {2}".format(RULE, rule.name, target))
 
 
 def _rows_of(parentfield):

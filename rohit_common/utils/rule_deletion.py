@@ -23,7 +23,8 @@ from rohit_common.utils.background_doc_processing import enqueue_once
 from rohit_common.utils.file_privacy import PUBLIC_ONLY, get_winner, has_public_only
 from rohit_common.utils.file_publish import make_public
 from rohit_common.utils.file_rules import (
-	RULE, evaluate_condition, get_folder_rule, get_matching_rule, get_rule_label)
+	RULE, evaluate_condition, find_rules_with_targets, get_folder_rule, get_matching_rule,
+	get_rule_label, get_target_kind, get_targets)
 
 DEFAULT_BATCH_SIZE = 500
 DEFAULT_RUN_MINUTES = 30
@@ -51,8 +52,7 @@ STATE_FIELDS = ("dry_run_status", "dry_run_on", "dry_run_matching", "dry_run_fil
 NUMBER_STATE_FIELDS = ("dry_run_matching", "dry_run_files", "approved_files", "list_position",
 	"deleted_files", "published_files")
 # A change to one of these can change which files a rule deletes
-MATCHING_FIELDS = ("apply_to", "document_type", "folder", "include_subfolders", "enabled",
-	"priority", "valid_from", "condition", "delete_after_days", "deletion_condition")
+MATCHING_FIELDS = ("apply_to", "include_subfolders", "enabled", "priority", "valid_from", "condition", "delete_after_days", "deletion_condition")
 
 
 @frappe.whitelist(methods=["POST"])
@@ -166,6 +166,11 @@ class DryRunScan:
 
 def get_old_files(rule, start=0, limit=None, names=None, since=None):
 	"""Files that are old enough and in the reach of the rule. Archive files are never listed."""
+	targets = get_targets(rule)
+	# With no target, the filters would also reach the files of other DocTypes and folders
+	if not targets:
+		return []
+	or_filters = None
 	filters = [["is_folder", "=", 0], ["important_document_for_archive", "=", 0],
 		["creation", "<=", add_days(now_datetime(), -cint(rule.delete_after_days))]]
 	# With 0 days, a rule lists only rejected private files
@@ -173,14 +178,15 @@ def get_old_files(rule, start=0, limit=None, names=None, since=None):
 		filters.append(["is_private", "=", 1])
 	if rule.apply_to == "Folder":
 		# LIKE can also match other folders. get_folder_rule decides for each file.
-		filters += [["attached_to_doctype", "is", "not set"], ["folder", "like", rule.folder + "%"]]
+		filters.append(["attached_to_doctype", "is", "not set"])
+		or_filters = [["folder", "like", folder + "%"] for folder in targets]
 	else:
-		filters += [["attached_to_doctype", "=", rule.document_type], ["attached_to_name", "is", "set"]]
+		filters += [["attached_to_doctype", "in", targets], ["attached_to_name", "is", "set"]]
 	if names is not None:
 		filters.append(["name", "in", names])
 	if since:
 		filters.append(["creation", ">=", since])
-	return frappe.get_all("File", filters=filters,
+	return frappe.get_all("File", filters=filters, or_filters=or_filters,
 		fields=["name", "file_name", "file_url", "file_size", "folder", "attached_to_doctype",
 			"attached_to_name", "creation", "is_private"],
 		order_by="creation asc, name asc", limit_start=start, limit_page_length=limit)
@@ -211,16 +217,20 @@ def _get_subject(rule, file, parents):
 	"""The File of a folder rule, else the document. A deleted document keeps its files."""
 	if rule.apply_to == "Folder":
 		return frappe.get_doc("File", file.name)
-	if file.attached_to_name not in parents:
-		exists = frappe.db.exists(rule.document_type, file.attached_to_name)
-		parents[file.attached_to_name] = frappe.get_doc(
-			rule.document_type, file.attached_to_name) if exists else None
-	return parents[file.attached_to_name]
+	key = _parent_key(file)
+	if key not in parents:
+		parents[key] = frappe.get_doc(*key) if frappe.db.exists(*key) else None
+	return parents[key]
+
+
+def _parent_key(file):
+	"""Documents of two DocTypes can have the same name."""
+	return file.attached_to_doctype, file.attached_to_name
 
 
 def _is_rejected_by(rule, file):
 	"""True if a Public Only row of this rule decides for the file."""
-	scope = ("Folder", file.folder) if rule.apply_to == "Folder" else ("DocType", rule.document_type)
+	scope = ("Folder", file.folder) if rule.apply_to == "Folder" else ("DocType", file.attached_to_doctype)
 	winner = get_winner(scope, file.file_name or cstr(file.file_url).split("/")[-1])
 	return bool(winner and winner.privacy == PUBLIC_ONLY and winner.rule == rule.name)
 
@@ -321,11 +331,14 @@ def delete_listed_files(rule_name, deadline):
 
 def reset_approvals(rule):
 	"""A rule can take files from another rule, so all related rules need a new dry run."""
-	# The old target too, if the rule moved to another DocType or folder
+	related = set()
+	# The old targets too, if the rule lost a DocType or a folder
 	for version in filter(None, (rule, rule.get_doc_before_save())):
-		filters = {"apply_to": "Folder"} if version.apply_to == "Folder" else {
-			"document_type": version.document_type}
-		reset_all_approvals(frappe.get_all(RULE, filters=filters, pluck="name"))
+		if version.apply_to == "Folder":
+			related.update(frappe.get_all(RULE, filters={"apply_to": "Folder"}, pluck="name"))
+		else:
+			related.update(find_rules_with_targets("DocType", get_targets(version)))
+	reset_all_approvals(sorted(related))
 	rule.update(dict(_empty_state(), deletion_list=None))
 
 
@@ -346,8 +359,13 @@ def protect_state(rule):
 
 def has_matching_change(rule):
 	before = rule.get_doc_before_save()
-	return not before or _privacy_of(before) != _privacy_of(rule) or any(
+	return not before or _privacy_of(before) != _privacy_of(rule) \
+		or _targets_of(before) != _targets_of(rule) or any(
 		cstr(before.get(fieldname)) != cstr(rule.get(fieldname)) for fieldname in MATCHING_FIELDS)
+
+
+def _targets_of(rule):
+	return get_target_kind(rule), sorted(get_targets(rule))
 
 
 def _privacy_of(rule):
@@ -544,7 +562,7 @@ def _apply_if_still_due(rule, file, action, parents):
 			f"{get_rule_label(rule)} to Delete After {rule.delete_after_days} Days")
 		# get_reason loaded the document of a DocType rule
 		deleted = delete_file_dt(frappe.get_doc("File", file.name), comment=comment,
-			ref_doc=parents.get(file.attached_to_name))
+			ref_doc=parents.get(_parent_key(file)))
 		# The file on disk can be gone, so keep each deletion
 		frappe.db.commit()
 		return int(deleted)

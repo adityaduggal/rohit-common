@@ -18,7 +18,9 @@ from rohit_common.utils.file_checks import PLACEHOLDER_RE
 from rohit_common.utils.file_privacy import (
 	CONFLICT_SECTION, PRIVATE_ONLY, PUBLIC_ONLY, describe_equal_conflict, find_conflicts, get_overlap,
 	get_warnings, has_public_only, parse_extensions)
-from rohit_common.utils.file_rules import clear_rule_cache, explain_condition_error, throw_condition_error
+from rohit_common.utils.file_rules import (
+	TARGET_TABLES, clear_rule_cache, explain_condition_error, find_rules_with_targets,
+	get_target_kind, get_targets, throw_condition_error)
 from rohit_common.utils.guide_utils import guide_link
 from rohit_common.utils.rule_deletion import has_matching_change, protect_state, reset_approvals
 
@@ -27,6 +29,10 @@ TITLE_RE = re.compile(r"^[A-Za-z0-9 _-]{3,50}$")
 
 
 class FileAttachmentRule(Document):
+	def before_naming(self):
+		# A Document Naming Rule condition can read applies_to
+		self.set_applies_to()
+
 	def validate(self):
 		self.validate_target()
 		self.validate_title()
@@ -52,19 +58,52 @@ class FileAttachmentRule(Document):
 		reset_approvals(self)
 
 	def validate_target(self):
-		if self.apply_to == "Folder":
-			self.document_type = None
-			if not (self.folder and frappe.db.get_value("File", self.folder, "is_folder")):
-				frappe.throw(_("Select a folder in Folder."), title=_("Wrong Folder"))
-			return
-		self.folder = None
-		if not self.document_type:
-			frappe.throw(_("Document Type is mandatory."), title=_("Wrong Document Type"))
-		if frappe.get_meta(self.document_type).istable or self.document_type in ("File", self.doctype):
-			frappe.throw(
-				_("Document Type {0} cannot have attachment rules. Child tables, File and File "
-					"Attachment Rule are not allowed. Use a folder rule for files in folders.").format(self.document_type),
-				title=_("Wrong Document Type"))
+		kind = get_target_kind(self)
+		for other_kind, (_child, fieldname, _key) in TARGET_TABLES.items():
+			if other_kind != kind:
+				self.set(fieldname, [])
+		self.remove_duplicate_targets()
+		if kind == "Folder":
+			self.validate_folders()
+		else:
+			self.validate_document_types()
+		self.set_applies_to()
+
+	def remove_duplicate_targets(self):
+		_child, fieldname, key = TARGET_TABLES[get_target_kind(self)]
+		targets = get_targets(self)
+		self.set(fieldname, [])
+		for target in targets:
+			self.append(fieldname, {key: target})
+
+	def set_applies_to(self):
+		self.applies_to = ", ".join(get_targets(self))
+
+	def validate_folders(self):
+		folders = get_targets(self)
+		if not folders:
+			frappe.throw(_("Select a folder in Folders."), title=_("Wrong Folder"))
+		for folder in folders:
+			if not frappe.db.get_value("File", folder, "is_folder"):
+				frappe.throw(_("{0} in Folders is not a folder.").format(escape_html(folder)),
+					title=_("Wrong Folder"))
+			parent = next((other for other in folders if folder.startswith(other + "/")), None)
+			if parent and self.include_subfolders:
+				frappe.throw(
+					_("Folder {0} is inside folder {1}. Include Subfolders already covers it.").format(
+						escape_html(folder), escape_html(parent)), title=_("Wrong Folder"))
+
+	def validate_document_types(self):
+		doctypes = get_targets(self)
+		if not doctypes:
+			frappe.throw(_("Document Types is mandatory."), title=_("Wrong Document Type"))
+		for doctype in doctypes:
+			if frappe.get_meta(doctype).istable or doctype in ("File", self.doctype):
+				frappe.throw(
+					_("Document Type {0} cannot have attachment rules. Child tables, File and File "
+						"Attachment Rule are not allowed. Use a folder rule for files in folders.").format(
+							doctype),
+					title=_("Wrong Document Type"))
 
 	def validate_title(self):
 		self.title = " ".join((self.title or "").split())
@@ -73,14 +112,18 @@ class FileAttachmentRule(Document):
 				_("Title {0} must have 3 to 50 characters: letters, digits, spaces, - and _.").format(
 					escape_html(self.title)),
 				title=_("Wrong Title"))
-		target = "folder" if self.apply_to == "Folder" else "document_type"
-		other = frappe.db.get_value(self.doctype, {
-			"title": self.title, target: self.get(target), "name": ["!=", self.name]})
-		if other:
-			frappe.throw(
-				_("{0} already has the Title {1} for {2}.").format(
-					other, self.title, escape_html(self.get(target))),
-				title=_("Duplicate Title"))
+		targets = get_targets(self)
+		same_title = frappe.get_all(
+			self.doctype, filters={"title": self.title, "name": ["!=", self.name]}, pluck="name")
+		others = find_rules_with_targets(get_target_kind(self), targets).intersection(same_title)
+		if not others:
+			return
+		other = sorted(others)[0]
+		shared = set(get_targets(frappe.get_doc(self.doctype, other))).intersection(targets)
+		frappe.throw(
+			_("{0} already has the Title {1} for {2}.").format(
+				other, self.title, escape_html(", ".join(sorted(shared)))),
+			title=_("Duplicate Title"))
 
 	def validate_sizes(self):
 		site_limit = get_max_file_size()
@@ -94,23 +137,25 @@ class FileAttachmentRule(Document):
 					title=_("Wrong File Size"))
 
 	def validate_specs(self):
-		fieldnames = self.get_document_fields()
+		field_sets = self.get_field_sets()
 		is_folder = self.apply_to == "Folder"
 		if is_folder:
 			# A new File has no name yet
-			fieldnames.discard("name")
+			field_sets["File"].discard("name")
 		for row in self.specs:
 			pattern = row.name_pattern or ""
-			unknown = [name for name in PLACEHOLDER_RE.findall(pattern) if name not in fieldnames]
+			# The DocTypes that lack a field of the pattern
+			lacking = [doctype for doctype, fieldnames in field_sets.items()
+				if set(PLACEHOLDER_RE.findall(pattern)) - fieldnames]
 			leftover = PLACEHOLDER_RE.sub("", pattern)
 			if row.pattern_is_regex:
 				self.validate_regex(row)
 				# Braces belong to the regular expression
 				leftover = ""
-			if unknown or "{" in leftover or "}" in leftover:
+			if lacking or "{" in leftover or "}" in leftover:
 				frappe.throw(
 					_("Row {0}: Name Pattern {1} must use only {{fieldname}} of {2}.").format(
-						row.idx, escape_html(pattern), self.get_subject_doctype()),
+						row.idx, escape_html(pattern), ", ".join(lacking or field_sets)),
 					title=_("Wrong Name Pattern"))
 			if is_folder and (row.min_count or row.max_count):
 				frappe.throw(
@@ -189,7 +234,9 @@ class FileAttachmentRule(Document):
 		if not code:
 			return
 		label = self.meta.get_label(fieldname)
-		fieldnames = self.get_document_fields()
+		field_sets = self.get_field_sets()
+		# Only for the hints of an error
+		fieldnames = set().union(*field_sets.values())
 		try:
 			tree = ast.parse(code, mode="eval")
 		except SyntaxError as error:
@@ -199,24 +246,21 @@ class FileAttachmentRule(Document):
 				throw_condition_error(
 					label, code, _('Use doc.get("{0}"), not doc.{0}.').format(node.attr))
 			used = _get_used_field(node)
-			if used and used not in fieldnames:
-				throw_condition_error(label, code, escape_html(
-					_("{0} has no field {1}.").format(self.get_subject_doctype(), used)))
-		try:
-			frappe.safe_eval(code, None, {"doc": frappe.new_doc(self.get_subject_doctype()).as_dict()})
-		except (SyntaxError, NameError) as error:
-			throw_condition_error(label, code, explain_condition_error(code, error, fieldnames))
-		except Exception:
-			# An empty sample document can fail where a real one works, for example None > 3
-			pass
+			for doctype, doctype_fields in field_sets.items():
+				if used and used not in doctype_fields:
+					throw_condition_error(label, code, escape_html(
+						_("{0} has no field {1}.").format(doctype, used)))
+		for doctype in field_sets:
+			_try_condition(label, code, doctype, fieldnames)
 
-	def get_subject_doctype(self):
-		"""The DocType that conditions and name patterns read."""
-		return "File" if self.apply_to == "Folder" else self.document_type
+	def get_subject_doctypes(self):
+		"""The DocTypes that conditions and name patterns read."""
+		return ["File"] if self.apply_to == "Folder" else get_targets(self)
 
-	def get_document_fields(self):
-		meta = frappe.get_meta(self.get_subject_doctype())
-		return {df.fieldname for df in meta.fields} | set(default_fields) | {"amended_from"}
+	def get_field_sets(self):
+		"""{DocType: fieldnames} of the subject DocTypes."""
+		return {doctype: {df.fieldname for df in frappe.get_meta(doctype).fields}
+			| set(default_fields) | {"amended_from"} for doctype in self.get_subject_doctypes()}
 
 
 @frappe.whitelist()
@@ -224,6 +268,17 @@ def get_conflict_warnings(doc):
 	"""For the confirmation before a save. `doc` is the unsaved rule as JSON."""
 	frappe.only_for("System Manager")
 	return get_warnings(frappe.get_doc(json.loads(doc)))
+
+
+def _try_condition(label, code, doctype, fieldnames):
+	"""Runs the condition on an empty document of the DocType."""
+	try:
+		frappe.safe_eval(code, None, {"doc": frappe.new_doc(doctype).as_dict()})
+	except (SyntaxError, NameError) as error:
+		throw_condition_error(label, code, explain_condition_error(code, error, fieldnames))
+	except Exception:
+		# An empty sample document can fail where a real one works, for example None > 3
+		pass
 
 
 def _get_used_field(node):

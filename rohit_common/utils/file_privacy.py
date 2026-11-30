@@ -15,7 +15,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, escape_html
 
-from rohit_common.utils.file_rules import RULE, get_privacy_map, get_rule_link
+from rohit_common.utils.file_rules import (
+	RULE, get_privacy_map, get_rule_link, get_target_kind, get_targets)
 from rohit_common.utils.guide_utils import guide_link
 
 ANY = "Any"
@@ -115,21 +116,21 @@ def find_conflicts(rule_doc):
 				continue
 			winner, loser = sorted((own, other), key=lambda row: -row.priority)
 			conflicts.append(frappe._dict(extension=", ".join(extensions), winner=winner,
-				loser=loser, equal=winner.priority == loser.priority))
+				loser=loser, equal=winner.priority == loser.priority, targets=other.targets))
 	return conflicts
 
 
 def describe_conflict(conflict):
 	result = _("private files are rejected") if conflict.winner.privacy == PUBLIC_ONLY \
 		else _("public files are rejected")
-	return _("{0}: {1} wins over {2}. Result: {3}. To change it, edit a priority or a row.").format(
-		escape_html(conflict.extension), _describe_row(conflict.winner),
+	return _("{0} on {1}: {2} wins over {3}. Result: {4}. To change it, edit a priority or a row.").format(
+		escape_html(conflict.extension), _describe_targets(conflict), _describe_row(conflict.winner),
 		_describe_row(conflict.loser), result)
 
 
 def describe_equal_conflict(conflict):
-	return _("{0}: {1} conflicts with {2}. Both have priority {3}.").format(
-		escape_html(conflict.extension), _describe_row(conflict.winner),
+	return _("{0} on {1}: {2} conflicts with {3}. Both have priority {4}.").format(
+		escape_html(conflict.extension), _describe_targets(conflict), _describe_row(conflict.winner),
 		_describe_row(conflict.loser), conflict.winner.priority)
 
 
@@ -145,6 +146,10 @@ def get_warnings(rule_doc):
 			+ guide_link(RIGHTS_SECTION))
 	warnings.append(guide_link(CONFLICT_SECTION))
 	return warnings
+
+
+def _describe_targets(conflict):
+	return escape_html(", ".join(conflict.targets))
 
 
 def _describe_row(row):
@@ -170,22 +175,36 @@ def _get_scope_rows(apply_to, target):
 
 
 def _get_other_rows(rule_doc):
-	"""The privacy rows of other enabled rules that can reach a file of rule_doc."""
-	if rule_doc.apply_to != "Folder":
-		rows = _get_scope_rows("DocType", rule_doc.document_type)
-	else:
-		rows = [row for folder_rows in get_privacy_map()["Folder"].values() for row in folder_rows
-			if _folders_overlap(rule_doc, row)]
-	return [row for row in rows if row.rule != rule_doc.name]
+	"""
+	The privacy rows of other enabled rules that can reach a file of rule_doc. Each row comes
+	once, with the targets of rule_doc that it reaches.
+	"""
+	found = {}
+	for target, row in _get_reachable_rows(rule_doc):
+		if row.rule == rule_doc.name:
+			continue
+		other = found.setdefault((row.rule, row.idx), frappe._dict(row, targets=[]))
+		if target not in other.targets:
+			other.targets.append(target)
+	return list(found.values())
 
 
-def _folders_overlap(rule_doc, row):
-	if row.folder == rule_doc.folder:
+def _get_reachable_rows(rule_doc):
+	"""(target of rule_doc, privacy row) pairs."""
+	targets = get_targets(rule_doc)
+	if get_target_kind(rule_doc) == "DocType":
+		return [(target, row) for target in targets for row in _get_scope_rows("DocType", target)]
+	rows = [row for folder_rows in get_privacy_map()["Folder"].values() for row in folder_rows]
+	return [(target, row) for target in targets for row in rows
+		if _folders_overlap(target, rule_doc.include_subfolders, row)]
+
+
+def _folders_overlap(folder, include_subfolders, row):
+	if row.folder == folder:
 		return True
-	if row.include_subfolders and cstr(rule_doc.folder).startswith(row.folder + "/"):
+	if row.include_subfolders and folder.startswith(row.folder + "/"):
 		return True
-	return bool(rule_doc.include_subfolders
-		and row.folder.startswith(cstr(rule_doc.folder) + "/"))
+	return bool(include_subfolders and row.folder.startswith(folder + "/"))
 
 
 def get_overlap(first, second):

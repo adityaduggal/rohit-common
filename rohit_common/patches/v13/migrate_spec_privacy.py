@@ -18,7 +18,8 @@ SPEC = "File Attachment Rule Spec"
 
 def execute():
 	# v13 runs patches before the schema sync
-	for doctype in ("file_attachment_rule_spec", "file_attachment_rule"):
+	for doctype in ("file_attachment_rule_spec", "file_attachment_rule_doctype",
+			"file_attachment_rule_folder", "file_attachment_rule"):
 		frappe.reload_doc("rohit_common", "doctype", doctype)
 	# The old column stays in the database after the field is removed
 	if frappe.db.has_column(SPEC, "private_only"):

@@ -11,7 +11,7 @@ from frappe.tests.utils import FrappeTestCase
 
 from rohit_common.utils.file_checks import before_submit
 from rohit_common.utils.file_privacy import get_winner, matches_extension
-from rohit_common.utils.file_rules import RULE, clear_rule_cache
+from rohit_common.utils.file_rules import RULE, TARGET_TABLES, clear_rule_cache
 
 # The user is made by TestFileAttachmentRule too
 TEST_USER = "test-file-rule@example.com"
@@ -104,6 +104,14 @@ class TestFilePrivacy(FrappeTestCase):
 				CONFLICT_GUIDE):
 			self.assertIn(part, text)
 
+	def test_conflict_with_two_shared_targets_is_one_message(self):
+		self._rule(priority=5, document_types=["ToDo", "Note"], **self._public("jpg"))
+		frappe.clear_messages()
+		self._rule(document_types=["ToDo", "Note"], specs=[self._row("Private Only", "jpg")])
+		text = str(frappe.get_message_log())
+		self.assertEqual(text.count("private files are rejected"), 1)
+		self.assertIn("ToDo, Note", text)
+
 	def test_deletion_condition_with_zero_days_needs_public_only(self):
 		self._rule(deletion_condition='doc.status == "Closed"', **self._public("jpg"))
 
@@ -176,8 +184,11 @@ class TestFilePrivacy(FrappeTestCase):
 
 	def _rule(self, **kwargs):
 		values = {"doctype": RULE, "title": "Test Rule " + frappe.generate_hash(length=8),
-			"document_type": "ToDo", "enabled": 1}
+			"document_types": ["ToDo"], "enabled": 1}
 		values.update(kwargs)
+		for _child, fieldname, key in TARGET_TABLES.values():
+			if fieldname in values:
+				values[fieldname] = [{key: target} for target in values[fieldname]]
 		return frappe.get_doc(values).insert(ignore_permissions=True)
 
 	def _public(self, extensions):
@@ -194,7 +205,7 @@ class TestFilePrivacy(FrappeTestCase):
 	def _folder_rule(self, folder, privacy, priority=0, include_subfolders=1):
 		values = self._public("jpg") if privacy == "Public Only" \
 			else {"specs": [self._row(privacy, "jpg")]}
-		return self._rule(apply_to="Folder", folder=folder, document_type=None, priority=priority,
+		return self._rule(apply_to="Folder", folders=[folder], document_types=[], priority=priority,
 			include_subfolders=include_subfolders, **values)
 
 	def _attach(self, file_name, is_private):

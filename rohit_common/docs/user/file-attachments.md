@@ -10,10 +10,10 @@ Search for **File Attachment Rule** in the desk, and click **New**.
 
 | Field | Meaning |
 |---|---|
-| Title | A short name, 3 to 50 characters: letters, digits, spaces, `-` and `_`. It must be unique for the DocType or folder. |
+| Title | A short name, 3 to 50 characters: letters, digits, spaces, `-` and `_`. Two rules with the same title cannot share a DocType or a folder. |
 | Apply To | **DocType** for files attached to documents. **Folder** for files in File List with no linked document. |
-| Document Type | The DocType of the linked document. Single DocTypes are allowed. Child tables and File are not. |
-| Folder | The folder in File List. See Folder rules. |
+| Document Types | One or more DocTypes of the linked documents. Single DocTypes are allowed. Child tables and File are not. See One rule for many targets. |
+| Folders | One or more folders in File List. See Folder rules. |
 | Include Subfolders | The rule also applies to the folders inside the folder. |
 | Enabled | A disabled rule does nothing. |
 | Priority | The matching rule with the highest number wins. See Priority. |
@@ -36,11 +36,21 @@ To give the rules of one DocType their own prefix, create a **Document Naming Ru
 | Field | Value |
 |---|---|
 | Document Type | File Attachment Rule |
-| Condition | Field `document_type`, `=`, `Important Documents` |
+| Condition | Field `applies_to`, `=`, `Important Documents` |
 | Prefix | `ID-` |
 | Digits | `2` |
 
-New rules for Important Documents are then named `ID-01`, `ID-02`. Existing rules keep their names.
+The `=` condition matches only a rule with this one DocType. New rules for Important Documents are then named `ID-01`, `ID-02`. Existing rules keep their names.
+
+## One rule for many targets
+
+One rule can have many DocTypes, or many folders. It cannot mix DocTypes and folders.
+
+- All targets share all settings of the rule. If one target needs another setting, make a second rule for it.
+- A field in Condition, Deletion Condition or a Name Pattern must exist on every DocType of the rule.
+- With Include Subfolders, do not add a folder that is inside another folder of the rule.
+- One dry run and one approval cover the files of all targets. The time limit and the file limit are for the whole rule, so a rule with many targets can need more dry runs.
+- A change of the targets removes the deletion approvals of the rules that share a target.
 
 ## Priority
 
