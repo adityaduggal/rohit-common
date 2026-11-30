@@ -100,6 +100,7 @@
    "non_negative": 1
   },
   {
+   "collapsible": 1,
    "fieldname": "sb_navbar",
    "fieldtype": "Section Break",
    "label": "Desk Navbar"
@@ -407,7 +408,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-01 18:00:00.000000",
+ "modified": "2026-12-01 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "Rohit Settings",
