@@ -215,6 +215,10 @@ class TestRuleDeletion(FrappeTestCase):
 		self.assertNotIn(kept.name, content)
 
 	def test_target_change_removes_the_approval(self):
+		# Note has no description or status. These fields exist on both, and keep real files out
+		self.rule.update({"condition": None,
+			"deletion_condition": 'doc.doctype == "ToDo" and doc.name == "{}"'.format(self.todo.name)})
+		self.rule.save(ignore_permissions=True)
 		self._old_file(self.todo)
 		rule = self._dry_run()
 		self._approve(rule)
