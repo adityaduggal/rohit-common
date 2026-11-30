@@ -105,7 +105,7 @@
    "label": "Desk Navbar"
   },
   {
-   "description": "Background of the desk navbar in the light theme. Empty keeps the standard color.",
+   "description": "Background of the desk navbar in all themes. Empty keeps the standard color.",
    "fieldname": "navbar_color",
    "fieldtype": "Link",
    "label": "Navbar Color",
@@ -116,7 +116,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Text and icons of the desk navbar in the light theme. Empty keeps the standard color.",
+   "description": "Text and icons of the desk navbar in all themes. Empty keeps the standard color.",
    "fieldname": "navbar_text_color",
    "fieldtype": "Link",
    "label": "Navbar Text Color",
@@ -407,7 +407,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-01 12:00:00.000000",
+ "modified": "2026-12-01 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "Rohit Settings",
