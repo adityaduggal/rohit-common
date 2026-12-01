@@ -4,7 +4,8 @@
 from erpnext.accounts.report.general_ledger import general_ledger
 
 # Columns of the report with widths in pixels. Keep the order of General Ledger.
-# "account" shows only with an Account filter.
+# "account" shows only with an Account or Voucher No filter.
+# "cost_center" shows with "Consider Accounting Dimensions".
 # The print format has its own columns: see general_ledger_rigpl.html
 COLUMN_WIDTHS = {
 	"posting_date": 120,
@@ -16,13 +17,14 @@ COLUMN_WIDTHS = {
 	"voucher_no": 160,
 	"against": 150,
 	"party": 150,
+	"cost_center": 180,
 	"remarks": 400,
 }
 
 
 def execute(filters=None):
 	columns, data = general_ledger.execute(filters)
-	show_account = bool(filters and filters.get("account"))
+	show_account = bool(filters and (filters.get("account") or filters.get("voucher_no")))
 	if not show_account:
 		label_summary_rows(data)
 	return select_columns(columns, show_account), data

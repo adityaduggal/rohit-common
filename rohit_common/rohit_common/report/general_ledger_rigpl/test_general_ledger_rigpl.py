@@ -20,6 +20,7 @@ class TestGeneralLedgerRIGPL(unittest.TestCase):
 		if not entry:
 			self.skipTest("No GL Entry with a party on this site")
 		self.account = entry.account
+		self.voucher_no = entry.voucher_no
 		self.filters = get_filters(entry)
 
 	def test_columns_without_account_filter(self):
@@ -33,6 +34,14 @@ class TestGeneralLedgerRIGPL(unittest.TestCase):
 			[(column["fieldname"], column["width"]) for column in columns], list(COLUMN_WIDTHS.items())
 		)
 		self.assertEqual(columns[1]["fieldname"], "account")
+
+	def test_account_column_shows_with_voucher_filter(self):
+		columns, _data = execute(frappe._dict(self.filters, voucher_no=self.voucher_no))
+		self.assertEqual(columns[1]["fieldname"], "account")
+
+	def test_cost_center_column_is_on_screen(self):
+		columns, _data = execute(self.filters.copy())
+		self.assertIn("cost_center", [column["fieldname"] for column in columns])
 
 	def test_columns_keep_general_ledger_order(self):
 		columns, _data = execute(self.filters_with_account())
@@ -62,7 +71,7 @@ def get_latest_party_entry():
 	entries = frappe.get_all(
 		"GL Entry",
 		filters={"party_type": "Customer", "is_cancelled": 0},
-		fields=["company", "account", "party_type", "party", "posting_date"],
+		fields=["company", "account", "party_type", "party", "posting_date", "voucher_no"],
 		order_by="posting_date desc",
 		limit=1,
 	)
@@ -78,4 +87,5 @@ def get_filters(entry):
 		to_date=str(entry.posting_date),
 		group_by="Group by Voucher (Consolidated)",
 		include_default_book_entries=1,
+		include_dimensions=1,
 	)

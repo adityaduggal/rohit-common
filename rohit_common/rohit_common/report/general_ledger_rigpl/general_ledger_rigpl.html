@@ -3,10 +3,11 @@
 {% var has = function(fieldname) { return picked ? picked.indexOf(fieldname) !== -1 : true; }; %}
 {% var show = {
 	posting_date: has("posting_date"),
-	account: picked ? has("account") : !!(filters.account && filters.account.length),
+	account: picked ? has("account") : !!((filters.account && filters.account.length) || filters.voucher_no),
 	reference: has("voucher_type") || has("voucher_no"),
 	against: !!picked && has("against"),
 	party: !!picked && has("party"),
+	cost_center: !!picked && has("cost_center"),
 	remarks: has("remarks"),
 	debit: has("debit"),
 	credit: has("credit"),
@@ -18,6 +19,7 @@
 	["reference", __("Reference"), 17],
 	["against", __("Against Account"), 15],
 	["party", __("Party"), 15],
+	["cost_center", __("Cost Center"), 15],
 	["remarks", __("Remarks"), 33],
 	["debit", __("Debit"), 13],
 	["credit", __("Credit"), 13],
