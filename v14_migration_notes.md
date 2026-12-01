@@ -53,3 +53,14 @@ This document contains a consolidated list of modules, domains, and features tha
 * **Sales Invoice `po_no` Column Truncation**:
   * **Symptom**: `pymysql.err.DataError: (1406, "Data too long for column 'po_no' at row 13012")` during schema sync.
   * **Fix**: Added pre-migration patch in `rohit_common.before_migrate_patches` to truncate `po_no` strings in `tabSales Invoice` to 140 characters prior to schema alteration.
+
+---
+
+## General Ledger Fixes for v13 (rohit-common #44)
+
+Do these on the upgrade to Version 15 or later.
+
+* Remove `rohit_common/utils/general_ledger.py`, its test, and its `before_request` and `before_job` hooks. ERPNext v15 nets Opening and Closing.
+* Remove `rohit_common/public/js/report_print_filters.js` and its `app_include_js` entry. Frappe v15 has the **Include filters** check.
+* A **Print Format** with "Print Format For: Report" can replace the print template of **General Ledger RIGPL**. Then decide if the report is still necessary.
+* Disable the plain HTML report Letter Head (`..._REPORT`) on each site. Newer Frappe renders the Letter Head of a report on the server.

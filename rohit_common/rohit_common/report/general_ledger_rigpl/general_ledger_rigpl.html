@@ -1,0 +1,99 @@
+{% var currency = filters.presentation_currency || erpnext.get_currency(filters.company); %}
+{% var picked = report && report.picked_print_columns; %}
+{% var has = function(fieldname) { return picked ? picked.indexOf(fieldname) !== -1 : true; }; %}
+{% var show = {
+	posting_date: has("posting_date"),
+	account: picked ? has("account") : !!(filters.account && filters.account.length),
+	reference: has("voucher_type") || has("voucher_no"),
+	against: !!picked && has("against"),
+	party: !!picked && has("party"),
+	remarks: has("remarks"),
+	debit: has("debit"),
+	credit: has("credit"),
+	balance: has("balance")
+}; %}
+{% var layout = [
+	["posting_date", __("Date"), 13],
+	["account", __("Account"), 15],
+	["reference", __("Reference"), 17],
+	["against", __("Against Account"), 15],
+	["party", __("Party"), 15],
+	["remarks", __("Remarks"), 33],
+	["debit", __("Debit"), 13],
+	["credit", __("Credit"), 13],
+	["balance", __("Balance (Dr - Cr)"), 13]
+].filter(function(column) { return show[column[0]]; }); %}
+{% var total_width = layout.reduce(function(total, column) { return total + column[2]; }, 0); %}
+{% var amounts = ["debit", "credit", "balance"]; %}
+{% var text_columns = layout.map(function(column) { return column[0]; }).filter(function(key) { return amounts.indexOf(key) === -1; }); %}
+{% var label_column = show.remarks ? "remarks" : text_columns[0]; %}
+<table class="table table-bordered" style="margin-bottom: 6px">
+	<tr>
+		<td class="text-center" colspan="2" style="padding: 2px 4px">
+			<b>{%= __("Statement of Account") %}</b>
+			{%= __("from") %} {%= frappe.datetime.str_to_user(filters.from_date) %}
+			{%= __("to") %} {%= frappe.datetime.str_to_user(filters.to_date) %}
+		</td>
+	</tr>
+	<tr>
+		<td style="width: 75%; padding: 2px 4px">
+			{% if (filters.party && filters.party.length) { %}
+				<b>{%= __(filters.party_type) %}:</b> {%= filters.party_name || filters.party.join(", ") %}
+			{% } else if (filters.account && filters.account.length) { %}
+				<b>{%= __("Account") %}:</b> {%= filters.account.join(", ") %}
+			{% } %}
+			{% if (filters.tax_id) { %}&nbsp;&nbsp; <b>{%= __("Tax Id") %}:</b> {%= filters.tax_id %}{% } %}
+		</td>
+		<td class="text-right" style="width: 25%; padding: 2px 4px"><b>{%= __("Currency") %}:</b> {%= currency %}</td>
+	</tr>
+</table>
+<table class="table table-bordered">
+	<thead>
+		<tr>
+			{% for(var c=0; c<layout.length; c++) { %}
+				<th style="width: {%= (layout[c][2] * 100 / total_width).toFixed(1) %}%">{%= layout[c][1] %}</th>
+			{% } %}
+		</tr>
+	</thead>
+	<tbody>
+		{% for(var i=0, l=data.length; i<l; i++) { %}
+			{% var row = data[i]; %}
+			<tr>
+			{% for(var c=0; c<layout.length; c++) { %}
+				{% var key = layout[c][0]; %}
+				{% if(amounts.indexOf(key) !== -1) { %}
+					<td style="text-align: right">
+						{%= (row.posting_date || key === "balance" || row.account) ? format_currency(row[key], currency) : "" %}
+					</td>
+				{% } else if(!row.posting_date) { %}
+					<td>{% if(key === label_column) { %}<b>{%= frappe.format(row.account, {fieldtype: "Link"}) || "&nbsp;" %}</b>{% } %}</td>
+				{% } else if(key === "posting_date") { %}
+					<td style="white-space: nowrap">{%= frappe.datetime.str_to_user(row.posting_date) %}</td>
+				{% } else if(key === "reference") { %}
+					<td>
+						{% if(has("voucher_type")) { %}{%= row.voucher_type %}<br>{% } %}
+						{% if(has("voucher_no")) { %}{%= row.voucher_no %}{% } %}
+					</td>
+				{% } else if(key === "remarks") { %}
+					{% var longest_word = cstr(row.remarks).split(" ").reduce(function(longest, word) { return word.length > longest.length ? word : longest; }, ""); %}
+					<td {% if(longest_word.length > 45) { %} class="overflow-wrap-anywhere" {% } %}>
+						<span>
+						{% if(!(filters.party || filters.account)) { %}
+							{%= row.party || row.account %}
+							<br>
+						{% } %}
+						{%= row.remarks %}
+						{% if(row.bill_no) { %}
+							<br>{%= __("Supplier Invoice No") %}: {%= row.bill_no %}
+						{% } %}
+						</span>
+					</td>
+				{% } else { %}
+					<td style="overflow-wrap: anywhere; word-break: break-word">{%= row[key] || "" %}</td>
+				{% } %}
+			{% } %}
+			</tr>
+		{% } %}
+	</tbody>
+</table>
+<p class="text-right text-muted">{%= __("Printed On") %} {%= frappe.datetime.str_to_user(frappe.datetime.get_datetime_as_string()) %}</p>
