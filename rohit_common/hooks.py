@@ -30,6 +30,7 @@ app_include_js = [
     "/assets/rohit_common/js/file_uploader_search.js",
     "/assets/rohit_common/js/file_attachment_guide.js",
     "/assets/rohit_common/js/navbar_color.js",
+    "/assets/rohit_common/js/dialog_customizer.js",
     "/assets/rohit_common/js/report_print_filters.js",
 ]
 
@@ -37,7 +38,7 @@ app_include_js = [
 before_request = ["rohit_common.utils.general_ledger.apply_patch"]
 before_job = ["rohit_common.utils.general_ledger.apply_patch"]
 
-# Adds the desk navbar colors of Rohit Settings to the boot data
+# Adds the desk navbar colors and Dialog Customizations of Rohit Settings to the boot data
 extend_bootinfo = "rohit_common.utils.rohit_common_utils.extend_bootinfo"
 
 # include js, css files in header of web template

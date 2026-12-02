@@ -22,6 +22,12 @@ class RohitSettings(Document):
         self.sort_single_field_child("locked_doctypes", "document_type")
         self.validate_version_days()
         self.validate_lock_conditions()
+        self.validate_dialog_customizations()
+
+    def validate_dialog_customizations(self):
+        from rohit_common.utils.rohit_common_utils import parse_dialog_customizations
+
+        parse_dialog_customizations(self.dialog_customizations)
 
     def validate_version_days(self):
         for d in self.auto_delete_from_version:

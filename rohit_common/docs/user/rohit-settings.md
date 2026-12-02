@@ -92,6 +92,75 @@ Columns of **Locked Doctypes**:
 
 The reports General Ledger and Trial Balance do not use the lock.
 
+## Dialog Customization
+
+This adds read-only columns to a pop-up table of the desk, for example **Update Items** of a Sales Order. The standard table of ERPNext shows no row number and, before version 16, no description. The columns are for reference only. The system never saves them.
+
+| Field | What it does |
+|---|---|
+| **Dialog Customizations** | A JSON text. It names the pop-up, the document it opens on, and the extra columns. Empty means no change. |
+
+After a change, each user must reload the browser page with Ctrl+Shift+R.
+
+Example. This puts **Sr No** before **Item Code**, adds **Description** after it, and narrows the standard columns so that **Qty** and **Rate** stay visible:
+
+```json
+{
+  "Update Items": {
+    "Sales Order": [
+      {"fieldname": "idx", "label": "Sr No", "fieldtype": "Int", "before": "item_code", "columns": 1},
+      {"fieldname": "description", "label": "Description", "fieldtype": "Small Text", "after": "item_code", "columns": 2},
+      {"fieldname": "item_code", "label": "Item Code", "fieldtype": "Data", "columns": 2},
+      {"fieldname": "delivery_date", "label": "Delivery Date", "fieldtype": "Date", "columns": 2},
+      {"fieldname": "qty", "label": "Qty", "fieldtype": "Float", "columns": 1},
+      {"fieldname": "rate", "label": "Rate", "fieldtype": "Currency", "columns": 2}
+    ],
+    "Purchase Order": [
+      {"fieldname": "idx", "label": "Sr No", "fieldtype": "Int", "before": "item_code"}
+    ]
+  }
+}
+```
+
+The grid of a pop-up has 10 width units in all. Each standard column takes 2 units unless it has `columns`. If the widths add up to more than 10, the last columns disappear, and you must open the row with **Edit** to see them. A rule for a column the pop-up already has only changes its width. It does not change the label or type.
+
+The text has three levels: the title of the pop-up, the document type, and the list of columns. The title is the heading of the pop-up window, in English.
+
+Keys of a column:
+
+| Key | What it does |
+|---|---|
+| `fieldname` | Field of the row in the document. It must exist in the item table, for example `idx`, `description` or `item_name`. Required. |
+| `label` | Heading of the column. Required. |
+| `fieldtype` | One of: Data, Int, Float, Currency, Date, Small Text, Text. Required. |
+| `before` | The column goes before this column, for example `item_code`. |
+| `after` | The column goes after this column. Used if `before` is empty or not found. If neither is found, it goes last. |
+| `columns` | Width of the column, from 1 to 10. Optional. Also works on a column the pop-up already has. |
+| `hide` | Use `1` to take a column the pop-up already has out of the grid. The column stays in the detail form of the row, which opens with **Edit**. See the example below. |
+| `override_read_only` | Use `1` if the pop-up already has this column but you can edit it. ERPNext 16 lets you edit **Description** in **Update Items**. The system makes it read only. |
+
+If the pop-up already has a column with the same `fieldname`, the system does not add it again. The same text works on version 13 and on version 16.
+
+**Move a column to the detail form**
+
+A grid with many columns hides **Qty** or **Rate**. To make room, move a standard column out of the grid and keep it in the detail form. The user opens the detail form with **Edit** at the end of the row and can still change the value there.
+
+Example. This removes **Delivery Date** from the grid of a Sales Order. The date stays in the detail form, so the user can still change it:
+
+```json
+{
+  "Update Items": {
+    "Sales Order": [
+      {"fieldname": "delivery_date", "label": "Delivery Date", "fieldtype": "Date", "hide": 1}
+    ]
+  }
+}
+```
+
+The freed width goes to the other columns. You can combine this with the rules above in the same list. Do not use `hide` for a column you added yourself. Remove its rule instead.
+
+The system checks the text when you save. A wrong text gives an error and is not saved.
+
 ## WhiteBooks GST
 
 All GST services go through WhiteBooks.in. WhiteBooks gives the values of this section.

@@ -129,6 +129,58 @@ class TestNavbarColors(unittest.TestCase):
         self.assertEqual(self.boot_colors(), {})
 
 
+class TestDialogCustomizations(unittest.TestCase):
+    RULE = (
+        '{"Update Items": {"Sales Order": [{"fieldname": "idx", "label": "Sr No", '
+        '"fieldtype": "Int", "after": "item_code"}]}}'
+    )
+
+    def tearDown(self):
+        frappe.db.rollback()
+
+    def save(self, text):
+        settings = frappe.get_single("Rohit Settings")
+        settings.dialog_customizations = text
+        settings.save(ignore_permissions=True)
+
+    def test_valid_rule_saves_and_reaches_the_boot_data(self):
+        from rohit_common.utils.rohit_common_utils import extend_bootinfo
+
+        self.save(self.RULE)
+        bootinfo = frappe._dict()
+        extend_bootinfo(bootinfo)
+        columns = bootinfo.dialog_customizations["Update Items"]["Sales Order"]
+        self.assertEqual(columns[0]["fieldname"], "idx")
+
+    def test_empty_value_gives_empty_boot_data(self):
+        from rohit_common.utils.rohit_common_utils import get_dialog_customizations
+
+        self.save("")
+        self.assertEqual(get_dialog_customizations(), {})
+
+    def test_text_that_is_not_json_throws(self):
+        with self.assertRaises(frappe.ValidationError):
+            self.save("{Update Items")
+
+    def test_wrong_shape_throws(self):
+        for text in (
+            "[]",
+            '{"Update Items": []}',
+            '{"Update Items": {"Sales Order": {}}}',
+            '{"Update Items": {"Sales Order": [{"fieldname": "idx", "label": "Sr No", "fieldtype": "Link"}]}}',
+            '{"Update Items": {"Sales Order": [{"fieldname": "Idx;", "label": "Sr No", "fieldtype": "Int"}]}}',
+            '{"Update Items": {"Sales Order": [{"fieldname": "idx", "label": "Sr No", "fieldtype": "Int", "x": 1}]}}',
+        ):
+            with self.assertRaises(frappe.ValidationError, msg=text):
+                self.save(text)
+
+    def test_value_that_is_not_valid_never_reaches_the_boot_data(self):
+        from rohit_common.utils.rohit_common_utils import get_dialog_customizations
+
+        frappe.db.set_value("Rohit Settings", "Rohit Settings", "dialog_customizations", "{bad")
+        self.assertEqual(get_dialog_customizations(), {})
+
+
 class TestUserGuides(unittest.TestCase):
     def pages(self):
         from rohit_common.utils.guide_utils import GUIDES, get_guide

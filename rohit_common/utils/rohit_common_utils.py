@@ -3,6 +3,7 @@
 
 # -*- coding: utf-8 -*-
 from __future__ import unicode_literals
+import json
 import re
 import time
 import frappe
@@ -10,6 +11,9 @@ from frappe.utils import get_files_path
 
 NAVBAR_COLOR_FIELDS = ("navbar_color", "navbar_text_color")
 HEX_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3}){1,2}")
+# Fieldtypes a Dialog Customization column can have. All of them are read only.
+DIALOG_FIELDTYPES = ("Data", "Int", "Float", "Currency", "Date", "Small Text", "Text")
+DIALOG_COLUMN_KEYS = ("fieldname", "label", "fieldtype", "after", "before", "columns", "hide", "override_read_only")
 
 
 def extend_bootinfo(bootinfo):
@@ -24,6 +28,63 @@ def extend_bootinfo(bootinfo):
         if value and HEX_COLOR.fullmatch(value):
             colors[field] = value
     bootinfo.navbar_colors = colors
+    bootinfo.dialog_customizations = get_dialog_customizations()
+
+
+def get_dialog_customizations():
+    """
+    Returns the Dialog Customizations of Rohit Settings, or {} if they are empty or not valid,
+    so that a wrong value never stops the desk from loading
+    """
+    text = frappe.db.get_single_value("Rohit Settings", "dialog_customizations", cache=False)
+    try:
+        return parse_dialog_customizations(text)
+    except frappe.ValidationError:
+        return {}
+
+
+def parse_dialog_customizations(text):
+    """
+    Checks the JSON of the Dialog Customizations field:
+    {dialog title: {parent doctype: [column, ...]}}. Throws if the shape is wrong.
+    """
+    if not text or not text.strip():
+        return {}
+    try:
+        rules = json.loads(text)
+    except ValueError as error:
+        frappe.throw(f"Dialog Customizations is not valid JSON: {error}")
+    if not isinstance(rules, dict):
+        frappe.throw("Dialog Customizations must be a JSON object of dialog titles")
+    for title, doctypes in rules.items():
+        if not isinstance(doctypes, dict):
+            frappe.throw(f"Dialog Customizations: {title} must be an object of document types")
+        for doctype, columns in doctypes.items():
+            if not isinstance(columns, list):
+                frappe.throw(f"Dialog Customizations: {title} / {doctype} must be a list of columns")
+            for column in columns:
+                check_dialog_column(column, f"{title} / {doctype}")
+    return rules
+
+
+def check_dialog_column(column, where):
+    if not isinstance(column, dict):
+        frappe.throw(f"Dialog Customizations: each column in {where} must be an object")
+    unknown = [key for key in column if key not in DIALOG_COLUMN_KEYS]
+    if unknown:
+        frappe.throw(f"Dialog Customizations: {where} has unknown keys {', '.join(unknown)}")
+    name = column.get("fieldname")
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+        frappe.throw(f"Dialog Customizations: {where} needs a fieldname such as idx or description")
+    if not isinstance(column.get("label"), str) or not column["label"].strip():
+        frappe.throw(f"Dialog Customizations: column {name} in {where} needs a label")
+    if column.get("fieldtype") not in DIALOG_FIELDTYPES:
+        frappe.throw(
+            f"Dialog Customizations: column {name} in {where} needs a fieldtype of "
+            f"{', '.join(DIALOG_FIELDTYPES)}"
+        )
+    if "columns" in column and not (isinstance(column["columns"], int) and 1 <= column["columns"] <= 10):
+        frappe.throw(f"Dialog Customizations: columns of {name} in {where} must be from 1 to 10")
 
 
 def check_or_rename_doc(document, backend):

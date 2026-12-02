@@ -33,6 +33,8 @@
   "sb7",
   "transaction_lock_bypass_role",
   "locked_doctypes",
+  "sb_dialogs",
+  "dialog_customizations",
   "sb8",
   "gstin",
   "sandbox_mode",
@@ -229,6 +231,19 @@
    "fieldtype": "Table",
    "label": "Locked Doctypes",
    "options": "Global Search DocType"
+  },
+  {
+   "collapsible": 1,
+   "description": "Extra read-only columns for desk pop-up tables such as Update Items. See the Help button for the format and an example. Hard refresh the browser after a change.",
+   "fieldname": "sb_dialogs",
+   "fieldtype": "Section Break",
+   "label": "Dialog Customization"
+  },
+  {
+   "fieldname": "dialog_customizations",
+   "fieldtype": "Code",
+   "label": "Dialog Customizations",
+   "options": "JSON"
   },
   {
    "collapsible": 1,
