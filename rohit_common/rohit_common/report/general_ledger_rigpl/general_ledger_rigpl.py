@@ -23,6 +23,9 @@ COLUMN_WIDTHS = {
 
 
 def execute(filters=None):
+	if filters:
+		# Opening and Closing show the fiscal year, see rohit_common/utils/general_ledger.py
+		filters["fiscal_year_opening"] = 1
 	columns, data = general_ledger.execute(filters)
 	show_account = bool(filters and (filters.get("account") or filters.get("voucher_no")))
 	if not show_account:

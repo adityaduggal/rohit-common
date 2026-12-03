@@ -58,13 +58,21 @@ class TestGeneralLedgerRIGPL(unittest.TestCase):
 	def test_rows_equal_general_ledger_with_account_filter(self):
 		_columns, data = execute(self.filters_with_account())
 		_columns, expected = general_ledger.execute(self.filters_with_account())
-		self.assertEqual(data, expected)
+		self.assertEqual(entry_rows(data), entry_rows(expected))
+		# Opening and Closing differ in Debit and Credit, not in Balance
+		self.assertEqual(len(data), len(expected))
+		for ours, standard in zip(data, expected):
+			self.assertAlmostEqual(ours.get("balance", 0), standard.get("balance", 0), places=2)
 
 	def filters_with_account(self):
 		return frappe._dict(self.filters, account=[self.account])
 
 	def test_no_filters_gives_empty_report(self):
 		self.assertEqual(execute(None), ([], []))
+
+
+def entry_rows(data):
+	return [row for row in data if row.get("posting_date")]
 
 
 def get_latest_party_entry():
