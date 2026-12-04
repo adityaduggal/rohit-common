@@ -109,11 +109,15 @@ def get_condition_values(doc):
 	return values
 
 
-def evaluate_condition(rule, fieldname, doc):
+def evaluate_condition(rule, fieldname, doc, file=None):
+	"""A Deletion Condition also reads `file`, the row of the File."""
 	code = rule.get(fieldname).strip()
 	values = get_condition_values(doc)
+	names = {"doc": values}
+	if file is not None:
+		names["file"] = file
 	try:
-		return bool(frappe.safe_eval(code, None, {"doc": values}))
+		return bool(frappe.safe_eval(code, None, names))
 	except Exception as error:
 		reason = _("It failed for {0} {1}. {2}").format(
 			doc.doctype, escape_html(cstr(doc.get("name"))),
@@ -148,7 +152,7 @@ def explain_condition_error(code, error, fieldnames):
 		name = missing.group(1) if missing else ""
 		if name in fieldnames:
 			return _("Write {0}, not {1}.").format("doc." + name, name)
-		return escape_html(_("{0} is not available. A condition can use doc, int, float and round.").format(
+		return escape_html(_("{0} is not available. A condition can use doc, int, float and round. A Deletion Condition can also use file.").format(
 			name or error))
 	return escape_html(cstr(error))
 

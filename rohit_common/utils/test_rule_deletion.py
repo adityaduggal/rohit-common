@@ -197,6 +197,15 @@ class TestRuleDeletion(FrappeTestCase):
 		self.assertEqual(rule.dry_run_files, 1)
 		self.assertIn(due.name, self._list_content(rule))
 
+	def test_deletion_condition_reads_the_file(self):
+		self.rule.update({"deletion_condition": "file.file_size > 500 * 1024"})
+		self.rule.save(ignore_permissions=True)
+		large, small = self._old_file(self.todo), self._old_file(self.todo)
+		frappe.db.set_value("File", large.name, "file_size", 600 * 1024, update_modified=False)
+		content = self._list_content(self._dry_run())
+		self.assertIn(large.name, content)
+		self.assertNotIn(small.name, content)
+
 	def test_documents_with_the_same_name_use_their_own_doctype(self):
 		note = frappe.get_doc({"doctype": "Note", "title": self.todo.name, "content": MARK}).insert(
 			ignore_permissions=True)

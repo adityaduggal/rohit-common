@@ -241,6 +241,8 @@ class FileAttachmentRule(Document):
 			return
 		label = self.meta.get_label(fieldname)
 		field_sets = self.get_field_sets()
+		# Only a Deletion Condition reads `file`
+		file_fields = _get_fieldnames("File") if fieldname == "deletion_condition" else None
 		# Only for the hints of an error
 		fieldnames = set().union(*field_sets.values())
 		try:
@@ -248,16 +250,13 @@ class FileAttachmentRule(Document):
 		except SyntaxError as error:
 			throw_condition_error(label, code, explain_condition_error(code, error, fieldnames), error)
 		for node in ast.walk(tree):
-			if _is_doc_attribute(node) and node.attr != "get" and hasattr(dict, node.attr):
-				throw_condition_error(
-					label, code, _('Use doc.get("{0}"), not doc.{0}.').format(node.attr))
-			used = _get_used_field(node)
-			for doctype, doctype_fields in field_sets.items():
-				if used and used not in doctype_fields:
-					throw_condition_error(label, code, escape_html(
-						_("{0} has no field {1}.").format(doctype, used)))
+			_check_dict_method(label, code, node, "doc")
+			_check_fields(label, code, node, "doc", field_sets)
+			if file_fields:
+				_check_dict_method(label, code, node, "file")
+				_check_fields(label, code, node, "file", {"File": file_fields})
 		for doctype in field_sets:
-			_try_condition(label, code, doctype, fieldnames)
+			_try_condition(label, code, doctype, fieldnames, with_file=bool(file_fields))
 
 	def get_subject_doctypes(self):
 		"""The DocTypes that conditions and name patterns read."""
@@ -265,8 +264,7 @@ class FileAttachmentRule(Document):
 
 	def get_field_sets(self):
 		"""{DocType: fieldnames} of the subject DocTypes."""
-		return {doctype: {df.fieldname for df in frappe.get_meta(doctype).fields}
-			| set(default_fields) | {"amended_from"} for doctype in self.get_subject_doctypes()}
+		return {doctype: _get_fieldnames(doctype) for doctype in self.get_subject_doctypes()}
 
 
 @frappe.whitelist()
@@ -276,10 +274,33 @@ def get_conflict_warnings(doc):
 	return get_warnings(frappe.get_doc(json.loads(doc)))
 
 
-def _try_condition(label, code, doctype, fieldnames):
+def _get_fieldnames(doctype):
+	return {df.fieldname for df in frappe.get_meta(doctype).fields} | set(default_fields) \
+		| {"amended_from"}
+
+
+def _check_dict_method(label, code, node, variable):
+	"""`doc.items` is the dict method, not the field."""
+	if _is_attribute_of(node, variable) and node.attr != "get" and hasattr(dict, node.attr):
+		throw_condition_error(
+			label, code, _('Use {0}.get("{1}"), not {0}.{1}.').format(variable, node.attr))
+
+
+def _check_fields(label, code, node, variable, field_sets):
+	used = _get_used_field(node, variable)
+	for doctype, doctype_fields in field_sets.items():
+		if used and used not in doctype_fields:
+			throw_condition_error(label, code, escape_html(
+				_("{0} has no field {1}.").format(doctype, used)))
+
+
+def _try_condition(label, code, doctype, fieldnames, with_file=False):
 	"""Runs the condition on an empty document of the DocType."""
 	try:
-		frappe.safe_eval(code, None, {"doc": frappe.new_doc(doctype).as_dict()})
+		names = {"doc": frappe.new_doc(doctype).as_dict()}
+		if with_file:
+			names["file"] = frappe._dict(frappe.new_doc("File").as_dict(), file_size=0)
+		frappe.safe_eval(code, None, names)
 	except (SyntaxError, NameError) as error:
 		throw_condition_error(label, code, explain_condition_error(code, error, fieldnames))
 	except Exception:
@@ -287,16 +308,16 @@ def _try_condition(label, code, doctype, fieldnames):
 		pass
 
 
-def _get_used_field(node):
-	"""Returns the field in doc.<field> or doc.get("<field>")."""
-	if _is_doc_attribute(node) and not hasattr(dict, node.attr):
+def _get_used_field(node, variable):
+	"""Returns the field in <variable>.<field> or <variable>.get("<field>")."""
+	if _is_attribute_of(node, variable) and not hasattr(dict, node.attr):
 		return node.attr
-	if (isinstance(node, ast.Call) and _is_doc_attribute(node.func) and node.func.attr == "get"
-			and node.args and isinstance(node.args[0], ast.Constant)):
+	if (isinstance(node, ast.Call) and _is_attribute_of(node.func, variable)
+			and node.func.attr == "get" and node.args and isinstance(node.args[0], ast.Constant)):
 		return node.args[0].value
 	return None
 
 
-def _is_doc_attribute(node):
+def _is_attribute_of(node, variable):
 	return (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
-		and node.value.id == "doc")
+		and node.value.id == variable)

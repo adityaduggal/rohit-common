@@ -187,8 +187,7 @@ def get_old_files(rule, start=0, limit=None, names=None, since=None):
 	if since:
 		filters.append(["creation", ">=", since])
 	return frappe.get_all("File", filters=filters, or_filters=or_filters,
-		fields=["name", "file_name", "file_url", "file_size", "folder", "attached_to_doctype",
-			"attached_to_name", "creation", "is_private"],
+		fields=["*"],
 		order_by="creation asc, name asc", limit_start=start, limit_page_length=limit)
 
 
@@ -208,9 +207,15 @@ def get_reason(rule, file, parents):
 		reason = AGE
 	else:
 		return None
-	if rule.deletion_condition and not evaluate_condition(rule, "deletion_condition", subject):
+	if rule.deletion_condition and not evaluate_condition(
+			rule, "deletion_condition", subject, file=_get_condition_file(file)):
 		return None
 	return reason
+
+
+def _get_condition_file(file):
+	"""A copy, so that a size comparison works for a File without a size."""
+	return frappe._dict(file, file_size=cint(file.file_size))
 
 
 def _get_subject(rule, file, parents):

@@ -214,7 +214,7 @@
    "label": "Delete After Days"
   },
   {
-   "description": "Files are deleted when this is true. Empty means all files that are old enough.",
+   "description": "Files are deleted when this is true, for example file.file_size > 500 * 1024. doc is the document, file is the File. Empty means all files that are old enough.",
    "fieldname": "deletion_condition",
    "fieldtype": "Code",
    "label": "Deletion Condition",
@@ -398,7 +398,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-01 12:00:00.000000",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "File Attachment Rule",

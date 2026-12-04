@@ -25,7 +25,7 @@ Search for **File Attachment Rule** in the desk, and click **New**.
 | Allow Public Files | Users with a listed role can create public files. |
 | Roles Allowed to Create Public Files | With no rows, no user can create a public file. |
 | Delete After Days | Files this old can be deleted, after a dry run and an approval. `0` means no deletion by age. Minimum 30. |
-| Deletion Condition | A Python expression. True means **delete**. |
+| Deletion Condition | A Python expression. True means **delete**. It also reads the File as `file`. |
 
 ### Rule names
 
@@ -394,6 +394,19 @@ Set **Delete After Days** on a rule to delete files that are this old or older. 
 
 Example: delete the files of closed ToDos. Document Type `ToDo`, Delete After Days `90`, Deletion Condition `doc.status in ("Closed", "Cancelled")`.
 
+### Conditions on the file
+
+In a **Deletion Condition**, `doc` is the document (for a folder rule, the File) and `file` is the File that is checked. `file` has all fields of the File DocType.
+
+| Need | Deletion Condition |
+|---|---|
+| Only files larger than 500 KB | `file.file_size > 500 * 1024` |
+| Large files of closed ToDos | `doc.status == "Closed" and file.file_size > 500 * 1024` |
+| Only JPG files | `(file.file_name or "").lower().endswith(".jpg")` |
+| Only files of one user | `file.owner == "user@example.com"` |
+
+A **Condition** cannot use `file`.
+
 ## Dry run and approval
 
 1. Save the rule. It must be enabled and have **Delete After Days** or a **Public Only** row.
@@ -541,7 +554,7 @@ Result for the drawing `DWG0011`:
 
 ## How to write Python conditions
 
-**Condition** and **Deletion Condition** use the same form: one Python expression that is true or false. Every field starts with `doc.`.
+**Condition** and **Deletion Condition** use the same form: one Python expression that is true or false. Every field starts with `doc.`. A Deletion Condition can also use `file.`, see Conditions on the file in Auto deletion.
 
 | Need | Condition |
 |---|---|

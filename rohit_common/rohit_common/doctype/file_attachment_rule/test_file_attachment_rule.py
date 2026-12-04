@@ -158,6 +158,16 @@ class TestFileAttachmentRule(FrappeTestCase):
 			with self.assertRaises(frappe.ValidationError, msg=condition):
 				self._rule(condition=condition)
 
+	def test_deletion_condition_can_read_the_file(self):
+		self._rule(delete_after_days=30,
+			deletion_condition='file.file_size > 500 * 1024 and file.get("owner")')
+		for values in (
+				{"delete_after_days": 30, "deletion_condition": "file.nope == 1"},
+				{"delete_after_days": 30, "deletion_condition": "file.items"},
+				{"condition": "file.file_size > 1"}):
+			with self.assertRaises(frappe.ValidationError, msg=str(values)):
+				self._rule(**values)
+
 	def test_wrong_settings_are_rejected_on_save(self):
 		for values in (
 				{"specs": [{"name_pattern": "{no_field}"}]},
