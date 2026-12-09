@@ -228,6 +228,19 @@ class TestEinvoiceRequest(unittest.TestCase):
         self.assertEqual(resp["data"], {"Irn": "X"})
         self.assertEqual(mock_request.call_args_list[-1].kwargs["headers"]["auth-token"], "tok-2")
 
+    def test_whitebooks_invalid_token_code_authenticates_again_once(self, mock_frappe, mock_request, _dev):
+        _mock_frappe(mock_frappe, _fake_settings(sandbox_mode=1))
+        expired = {"errorCode": "WB_ERR_9012", "status_cd": "0",
+                   "status_desc": "Invalid authentication token. The token is missing or has expired."}
+        fresh = {"status_cd": "Sucess", "data": {"AuthToken": "tok-2"}}
+        mock_request.side_effect = [_reply(self.AUTH), _reply(expired), _reply(fresh),
+                                    _reply({"status_cd": "1", "data": {"Irn": "X"}})]
+
+        resp = wb.einvoice_request("GET", "GETIRN", params={"param1": "a"})
+
+        self.assertEqual(resp["data"], {"Irn": "X"})
+        self.assertEqual(mock_request.call_args_list[-1].kwargs["headers"]["auth-token"], "tok-2")
+
     def test_production_uses_the_production_api_user(self, mock_frappe, mock_request, _dev):
         _mock_frappe(mock_frappe, _fake_settings(sandbox_mode=0))
         mock_request.side_effect = [_reply(self.AUTH), _reply({"status_cd": "1"})]

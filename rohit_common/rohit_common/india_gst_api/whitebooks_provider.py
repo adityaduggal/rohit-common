@@ -64,9 +64,10 @@ _CREDENTIAL_FIELD_PREFIX = {
 EINVOICE_VERSION = "V1_03"
 # WhiteBooks e-Invoice replies spell success "Sucess"; the other families use "1".
 SUCCESS_STATUS = frozenset({"1", "Sucess", "Success"})
-# NIC "invalid or expired token" codes. After one of these, authenticate again and
-# resend once.
-EINVOICE_AUTH_ERROR_CODES = frozenset({"1005"})
+# "Invalid or expired token" codes: NIC 1005, and WhiteBooks WB_ERR_9012 (seen in
+# production, where a cached token went stale before its TokenExpiry). After one of
+# these, authenticate again and resend once.
+EINVOICE_AUTH_ERROR_CODES = frozenset({"1005", "WB_ERR_9012"})
 EWAY_AUTH_ERROR_CODES = frozenset({"238"})
 # The e-Way Bill session lasts 6 hours. Re-open it a little earlier.
 EWAY_SESSION_SECS = 350 * 60
