@@ -68,7 +68,8 @@ def get_docs_to_submit():
     """
     Submits the Sales Invoices marked to Submit, oldest first, until the batch or time
     budget runs out. An invoice that fails is unmarked with a short comment, so it does
-    not use the budget again on every run (#16).
+    not use the budget again on every run (#16). An invoice that hits the job timeout
+    is unmarked too, else it blocks every invoice behind it.
     """
     st_time = time.time()
     dft_docs = frappe.get_all("Sales Invoice", filters={"docstatus": 0, "marked_to_submit": 1},
@@ -81,7 +82,11 @@ def get_docs_to_submit():
             frappe.get_doc("Sales Invoice", dname).submit()
             frappe.db.commit()
             print(f"Submitted {dname}")
-        except JobTimeoutException:
+        except JobTimeoutException as e:
+            # A timeout during a query leaves the connection closed. Reconnect first.
+            frappe.db.close()
+            frappe.db.connect()
+            unmark_failed_doc("Sales Invoice", dname, "marked_to_submit", "submit", e)
             raise
         except Exception as e:
             unmark_failed_doc("Sales Invoice", dname, "marked_to_submit", "submit", e)

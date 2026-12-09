@@ -222,13 +222,19 @@ class TestGetDocsToSubmit(SiteTestCase):
         self.assertLessEqual(len(comments[0]), 300)
         self.assertTrue(frappe.db.exists("Error Log", {"method": f"Auto submit Failed for Sales Invoice {name}"}))
 
-    def test_job_timeout_is_not_swallowed(self):
+    def test_job_timeout_unmarks_the_draft_and_is_not_swallowed(self):
         name = self.get_draft_invoice()
         frappe.db.set_value("Sales Invoice", name, "marked_to_submit", 1, update_modified=False)
-        with patch("frappe.model.document.Document.submit", side_effect=JobTimeoutException("timeout")):
+        # A real reconnect would drop the uncommitted test data
+        with patch.object(frappe.db, "close") as mock_close, \
+                patch.object(frappe.db, "connect") as mock_connect, \
+                patch("frappe.model.document.Document.submit", side_effect=JobTimeoutException("timeout")):
             with self.assertRaises(JobTimeoutException):
                 tasks.get_docs_to_submit()
-        self.assertEqual(frappe.db.get_value("Sales Invoice", name, "marked_to_submit"), 1)
+        mock_close.assert_called_once_with()
+        mock_connect.assert_called_once_with()
+        self.assertEqual(frappe.db.get_value("Sales Invoice", name, "marked_to_submit"), 0)
+        self.assertEqual(len(self.get_comments(name, "submit")), 1)
 
     def test_stops_when_time_budget_is_used(self):
         name = self.get_draft_invoice()
