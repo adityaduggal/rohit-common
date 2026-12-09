@@ -24,8 +24,8 @@ from rohit_common.rohit_common.validations.transaction_lock import (
     has_bypass_role,
     is_admin_exempt,
     is_locked,
-    parse_condition,
 )
+from rohit_common.rohit_common.validations.lock_condition import get_fields, get_tree
 
 
 def execute():
@@ -58,9 +58,10 @@ def revoke_shares_for_doctype(doctype):
         return
 
     doc_fields = ["name", date_field]
-    parsed_condition = parse_condition(row.doctype_conditions) if row.doctype_conditions else None
-    if parsed_condition:
-        doc_fields.append(parsed_condition[0])
+    # Every field of the condition, so that is_locked sees the same values as the list view
+    tree = get_tree(row.doctype_conditions)
+    if tree:
+        doc_fields.extend(sorted(get_fields(tree) - set(doc_fields)))
 
     doc_names = list({s.share_name for s in candidate_shares})
     docs_by_name = {

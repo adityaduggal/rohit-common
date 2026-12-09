@@ -5,7 +5,9 @@
 from __future__ import unicode_literals
 import re
 import frappe
-from frappe.utils import add_days, flt, getdate, nowdate
+from frappe.utils import add_days, getdate, nowdate
+
+from rohit_common.rohit_common.validations.lock_condition import get_tree, holds, to_sql
 
 # Single source of truth for which doctypes participate in the transaction
 # view-lock and which field on each holds the transaction date. Rohit
@@ -31,9 +33,10 @@ LOCKED_DOCTYPE_DATE_FIELDS = {
     "Purchase Order": "transaction_date",
 }
 
-# "field op value" — the only grammar accepted for
-# Rohit Settings.locked_doctypes.doctype_conditions. Anything else is
-# rejected at save time by RohitSettings.validate_lock_conditions().
+# LEGACY grammar, "field op value AND ...". Rohit Settings.locked_doctypes.
+# doctype_conditions now uses doc.<field> conditions (lock_condition.py, #38).
+# The code down to _coerce_value is kept only for the patches that convert
+# the old text: convert_lock_conditions and move_file_settings_to_rules.
 CONDITION_RE = re.compile(r"^(\w+)\s*(!=|=(?!=)|>|<|is)\s*(.+)$")
 
 # The value group above is intentionally greedy (values can legitimately
@@ -65,11 +68,9 @@ def parse_condition(condition):
     if op == "is" and value.lower() not in ("none", "null"):
         # "is" only has a well-defined meaning here as a null-check. Values
         # other than None/null were previously accepted and silently
-        # compared by truthiness (bool(doc_value) == bool(coerced)) in
-        # condition_holds, and would raise a MySQL syntax error in
-        # condition_sql (`IS` only accepts NULL/TRUE/FALSE/UNKNOWN, not
-        # arbitrary values) - reject at parse time instead of failing at
-        # either of those two points, inconsistently, later.
+        # compared by truthiness, and would raise a MySQL syntax error
+        # (`IS` only accepts NULL/TRUE/FALSE/UNKNOWN, not arbitrary values)
+        # - reject at parse time instead.
         return None
     return field, op, value
 
@@ -101,16 +102,6 @@ def parse_conditions(condition):
     return parsed
 
 
-def conditions_hold(doc, parsed_conditions):
-    """True only if every AND-joined clause holds (see parse_conditions)."""
-    return all(condition_holds(doc, *clause) for clause in parsed_conditions)
-
-
-def conditions_sql(doctype, parsed_conditions):
-    """SQL fragment ANDing together every clause from parse_conditions."""
-    return " AND ".join(condition_sql(doctype, *clause) for clause in parsed_conditions)
-
-
 def _coerce_value(value):
     v = value.strip()
     if v.lower() in ("none", "null"):
@@ -125,43 +116,6 @@ def _coerce_value(value):
         return float(v)
     except ValueError:
         return v
-
-
-def condition_holds(doc, field, op, value):
-    """Evaluate a parsed condition against a loaded Document (single-doc path)."""
-    coerced = _coerce_value(value)
-    doc_value = doc.get(field)
-    if op == "=":
-        return doc_value == coerced
-    if op == "!=":
-        return doc_value != coerced
-    if op == ">":
-        return flt(doc_value) > flt(coerced)
-    if op == "<":
-        return flt(doc_value) < flt(coerced)
-    if op == "is":
-        # parse_condition only lets "is" through paired with None/null.
-        return doc_value is None
-    return False
-
-
-def condition_sql(doctype, field, op, value):
-    """
-    Build a SQL fragment for a parsed condition (list-view / report path).
-    permission_query_conditions hooks return a raw string with no separate
-    params channel (see frappe.model.db_query.DatabaseQuery.
-    get_permission_query_conditions) — values are inlined via
-    frappe.db.escape(), matching how Frappe's own core hooks
-    (e.g. core.doctype.event.event.get_permission_query_conditions) do it.
-    """
-    coerced = _coerce_value(value)
-    column = f"`tab{doctype}`.`{field}`"
-    if op == "is":
-        # parse_condition only lets "is" through paired with None/null -
-        # MySQL's IS only accepts NULL/TRUE/FALSE/UNKNOWN, not arbitrary
-        # values, so there is no other case to handle here.
-        return f"{column} IS NULL"
-    return f"{column} {op} {frappe.db.escape(coerced)}"
 
 
 def is_admin_exempt(user):
@@ -205,10 +159,9 @@ def is_locked(doc):
     cutoff = add_days(nowdate(), -int(row.days_to_keep))
     if getdate(doc_date) > getdate(cutoff):
         return False
-    if row.doctype_conditions:
-        parsed = parse_conditions(row.doctype_conditions)
-        if parsed and conditions_hold(doc, parsed):
-            return False
+    tree = get_tree(row.doctype_conditions)
+    if tree and holds(tree, doc):
+        return False
     return True
 
 
@@ -264,10 +217,9 @@ def _permission_query_condition(doctype, user):
         return ""
     cutoff = add_days(nowdate(), -int(row.days_to_keep))
     condition = f"(`tab{doctype}`.`{date_field}` > {frappe.db.escape(cutoff)}"
-    if row.doctype_conditions:
-        parsed = parse_conditions(row.doctype_conditions)
-        if parsed:
-            condition += f" OR ({conditions_sql(doctype, parsed)})"
+    tree = get_tree(row.doctype_conditions)
+    if tree:
+        condition += f" OR {to_sql(tree, doctype)}"
     condition += ")"
     return condition
 

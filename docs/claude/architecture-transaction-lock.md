@@ -4,4 +4,6 @@
 
 Once a document is older than its configured retention window (`Rohit Settings.locked_doctypes`, reusing the `Global Search DocType` child table), ordinary users can no longer view/list/print it — only a configured bypass role (and Administrator/System Manager, always exempt) can, and bypass reads are logged to `Transaction Lock Access Log`. This is read-restriction only; ERPNext's own `Accounts Settings.acc_frozen_upto` freeze still owns edit/cancel-locking, unchanged.
 
+`Locked Doctypes > Doctype Conditions` is an exception condition in `doc.<field>` style (#38). `validations/lock_condition.py` parses it with `ast` into one tree: `to_sql` builds the list-view SQL and `holds` checks one document, so both give the same answer. Never `eval` it. `parse_conditions` in `transaction_lock.py` is the old text grammar, kept only for the patches `convert_lock_conditions` and `move_file_settings_to_rules`.
+
 See `docs/designs/transaction-view-lock.md` for the full design rationale, including two known/accepted gaps: General Ledger and Trial Balance (raw-SQL reports) don't respect the lock, and DocShare grants on a document must be actively revoked (daily scheduled task) since Frappe's permission engine ORs them over `has_permission`.

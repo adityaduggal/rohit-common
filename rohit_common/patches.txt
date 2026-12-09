@@ -21,3 +21,4 @@ rohit_common.patches.v13.migrate_spec_privacy
 rohit_common.patches.v13.convert_comment_files_to_private #2026-11-28
 rohit_common.patches.v13.move_rule_targets
 rohit_common.patches.v13.add_sle_posting_dt #2026-12-09
+rohit_common.patches.v13.convert_lock_conditions #2026-12-10

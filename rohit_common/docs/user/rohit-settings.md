@@ -88,7 +88,18 @@ Columns of **Locked Doctypes**:
 |---|---|
 | **Document Type** | One of: Sales Invoice, Purchase Invoice, POS Invoice, Journal Entry, Payment Entry, GL Entry, Delivery Note, Purchase Receipt, Stock Entry, Quotation, Sales Order, Purchase Order. Other types are not locked. |
 | **Days to Keep** | A document with a date this many days old, or older, is hidden. It must be more than 0. |
-| **Doctype Conditions** | Optional exception. A document that meets all conditions stays visible. Example: `outstanding_amount != 0 AND docstatus = 1`. Use `=`, `!=`, `>`, `<` or `is None`, joined with `AND`. |
+| **Doctype Conditions** | Optional exception. A document that meets the condition stays visible. Example: `doc.outstanding_amount != 0 and doc.docstatus == 1`. Write it as in a File Attachment Rule, but only with the parts listed below the table. |
+
+A Doctype Conditions text can use only these parts, because the list views run it as SQL:
+
+| Need | Condition |
+|---|---|
+| Compare a field with a fixed value | `doc.status == "Paid"`, `!=`, `>`, `<`, `>=`, `<=` |
+| One of many values | `doc.status in ("Paid", "Closed")` or `not in` |
+| Field is empty or not | `doc.customer is None`, `doc.customer is not None` |
+| Join conditions | `and`, `or`, and brackets: `doc.docstatus == 1 and (doc.status == "Paid" or doc.outstanding_amount == 0)` |
+
+Other Python (functions, `not`, two fields compared with each other) cannot be saved. An empty field is not equal to anything, so `doc.outstanding_amount != 0` is true for an empty field. Write `doc.outstanding_amount is not None and doc.outstanding_amount != 0` to skip empty fields. The list view compares text without case, a single document compares it with case.
 
 The reports General Ledger and Trial Balance do not use the lock.
 

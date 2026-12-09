@@ -50,17 +50,14 @@ class RohitSettings(Document):
     @staticmethod
     def validate_doctype_conditions(row, table_label):
         """
-        Doctype Conditions go into SQL (transaction lock), so only
-        'field operator value' comparisons joined by AND are allowed, never free-form SQL.
+        Doctype Conditions go into SQL (transaction lock), so only the safe subset of
+        lock_condition.py is allowed: doc.<field> comparisons, never free-form code or SQL.
         """
-        from rohit_common.rohit_common.validations.transaction_lock import parse_conditions
+        from rohit_common.rohit_common.validations.lock_condition import validate
 
-        if row.doctype_conditions and not parse_conditions(row.doctype_conditions):
-            frappe.throw(
-                f"Doctype Conditions for {row.document_type} in {table_label} must be one or more "
-                f"'field operator value' comparisons joined by AND (operators: = != > < is), "
-                f"e.g. \"outstanding_amount != 0 AND docstatus = 1\". Got: {row.doctype_conditions}"
-            )
+        if row.doctype_conditions and row.doctype_conditions.strip():
+            validate(row.doctype_conditions, row.document_type,
+                     f"{row.document_type}, Doctype Conditions ({table_label})")
 
     def sort_single_field_child(self, table_name, field_name):
         sorted_table = []

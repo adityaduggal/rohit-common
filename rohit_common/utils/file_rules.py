@@ -126,7 +126,7 @@ def evaluate_condition(rule, fieldname, doc, file=None):
 			"{0}, {1}".format(get_rule_label(rule), rule.meta.get_label(fieldname)), code, reason)
 
 
-def throw_condition_error(label, code, reason, error=None):
+def throw_condition_error(label, code, reason, error=None, title=None):
 	"""`reason` must be safe HTML."""
 	shown = escape_html(code)
 	if isinstance(error, SyntaxError) and error.offset and "\n" not in code:
@@ -135,7 +135,7 @@ def throw_condition_error(label, code, reason, error=None):
 		"{0}<pre>{1}</pre>{2}{3}".format(
 			escape_html(label), shown, reason,
 			guide_link(CONDITION_SECTION, _("How to write conditions"))),
-		title=_("Wrong Attachment Rule Condition"))
+		title=title or _("Wrong Attachment Rule Condition"))
 
 
 def explain_condition_error(code, error, fieldnames):

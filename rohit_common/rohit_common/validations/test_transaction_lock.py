@@ -8,140 +8,173 @@ import unittest
 import frappe
 from frappe.utils import add_days, nowdate
 
+from rohit_common.patches.v13.convert_lock_conditions import convert
+from rohit_common.rohit_common.validations.lock_condition import (
+    ConditionError,
+    get_fields,
+    get_tree,
+    holds,
+    parse,
+    to_sql,
+)
 from rohit_common.rohit_common.validations.transaction_lock import (
-    condition_holds,
-    condition_sql,
-    conditions_hold,
-    conditions_sql,
     get_lock_row,
     has_bypass_role,
     has_permission,
     is_admin_exempt,
     is_locked,
-    parse_condition,
-    parse_conditions,
 )
 
 TEST_ROLE = "Test Transaction Lock Bypass Role"
 TEST_USER = "test-transaction-lock@example.com"
 
 
-class TestParseCondition(unittest.TestCase):
-    """Pure grammar parsing — no DB needed."""
+class TestLockCondition(unittest.TestCase):
+    """The grammar of lock_condition.py - pure parsing, no DB needed."""
 
     def test_valid_conditions(self):
-        self.assertEqual(parse_condition("outstanding_amount != 0"), ("outstanding_amount", "!=", "0"))
-        self.assertEqual(parse_condition("status = 'Paid'"), ("status", "=", "'Paid'"))
-        self.assertEqual(parse_condition("docstatus is None"), ("docstatus", "is", "None"))
-        self.assertEqual(parse_condition("qty > 10"), ("qty", ">", "10"))
+        self.assertEqual(parse("doc.outstanding_amount != 0"), ("cmp", "outstanding_amount", "!=", 0))
+        self.assertEqual(parse('doc.status == "Paid"'), ("cmp", "status", "==", "Paid"))
+        self.assertEqual(parse("doc.qty >= -1.5"), ("cmp", "qty", ">=", -1.5))
+        self.assertEqual(parse("doc.docstatus is None"), ("cmp", "docstatus", "is None", None))
+        self.assertEqual(parse("doc.docstatus is not None"), ("cmp", "docstatus", "is not None", None))
+        self.assertEqual(parse("doc.docstatus == None"), ("cmp", "docstatus", "is None", None))
+        self.assertEqual(parse("doc.status in ('A', 'B')"), ("cmp", "status", "in", ("A", "B")))
+        self.assertEqual(parse("doc.status not in ['A']"), ("cmp", "status", "not in", ("A",)))
 
-    def test_invalid_conditions_return_none(self):
-        self.assertIsNone(parse_condition(""))
-        self.assertIsNone(parse_condition(None))
-        self.assertIsNone(parse_condition("outstanding_amount"))
-        self.assertIsNone(parse_condition("1 == 1"))
-        self.assertIsNone(parse_condition("outstanding_amount != 0 OR status = 'Draft'"))
-        self.assertIsNone(parse_condition("DELETE FROM tabUser"))
+    def test_and_or_and_brackets(self):
+        tree = parse("doc.a == 1 and (doc.b == 2 or doc.c == 3)")
+        self.assertEqual(tree[0], "and")
+        self.assertEqual(tree[1][1][0], "or")
+        self.assertEqual(get_fields(tree), {"a", "b", "c"})
 
-    def test_is_only_accepts_null_values(self):
-        # "is" only has a well-defined meaning as a null-check: MySQL's IS
-        # operator rejects non-NULL/TRUE/FALSE/UNKNOWN values outright, so
-        # anything else must be rejected at parse time.
-        self.assertEqual(parse_condition("docstatus is None"), ("docstatus", "is", "None"))
-        self.assertEqual(parse_condition("docstatus is null"), ("docstatus", "is", "null"))
-        self.assertIsNone(parse_condition("status is 'Draft'"))
-        self.assertIsNone(parse_condition("docstatus is 1"))
+    def test_invalid_conditions_raise(self):
+        for code in ("doc.a = 1", "doc.a != 0 AND doc.b = 1"):
+            with self.assertRaises(SyntaxError, msg=code):
+                parse(code)
+        for code in ("outstanding_amount != 0", "doc.a", "not doc.a == 1", "1 == 1",
+                "doc.a == doc.b", "doc.a < 1 < doc.b", "doc.a is 1", "doc.a in ()",
+                "doc.a in (1, None)", "doc.a > None", "doc.get('a') == 1", "doc.a.b == 1",
+                "__import__('os').system('x')", "doc.a == [1]", "doc.a == (1 + 2)"):
+            with self.assertRaises(ConditionError, msg=code):
+                parse(code)
+
+    def test_columns_reject_an_unknown_field(self):
+        parse("doc.a == 1", {"a"})
+        with self.assertRaises(ConditionError):
+            parse("doc.b == 1", {"a"})
+        with self.assertRaises(ConditionError):
+            parse("a == 1", {"a"})
+
+    def test_get_tree_ignores_empty_and_invalid_text(self):
+        self.assertIsNone(get_tree(""))
+        self.assertIsNone(get_tree(None))
+        self.assertIsNone(get_tree("outstanding_amount != 0 AND docstatus = 1"))
+        self.assertIsNotNone(get_tree("doc.outstanding_amount != 0"))
+
+    def test_holds(self):
+        doc = {"a": 5, "s": "Paid", "n": None}
+        self.assertTrue(holds(parse("doc.a >= 5 and doc.s in ('Paid', 'Open')"), doc))
+        self.assertFalse(holds(parse("doc.a > 5 or doc.s == 'Open'"), doc))
+        self.assertTrue(holds(parse("doc.n is None"), doc))
+        self.assertTrue(holds(parse("doc.n != 0"), doc))
+        self.assertFalse(holds(parse("doc.n > 0"), doc))
+        self.assertFalse(holds(parse("doc.n < 0"), doc))
+        self.assertFalse(holds(parse("doc.n in (0, 1)"), doc))
+        self.assertTrue(holds(parse("doc.n not in (0, 1)"), doc))
+
+    def test_to_sql(self):
+        self.assertEqual(to_sql(parse("doc.outstanding_amount > 0"), "Sales Invoice"),
+            "`tabSales Invoice`.`outstanding_amount` > '0'")
+        self.assertEqual(to_sql(parse("doc.a is None"), "Sales Invoice"), "`tabSales Invoice`.`a` IS NULL")
+        sql = to_sql(parse("doc.a != 1 and (doc.b in (1, 2) or doc.c == 'x')"), "Sales Invoice")
+        self.assertIn("(`tabSales Invoice`.`a` != '1' OR `tabSales Invoice`.`a` IS NULL)", sql)
+        self.assertIn("`tabSales Invoice`.`b` IN ('1', '2')", sql)
+        self.assertIn(" AND ", sql)
+        self.assertIn(" OR ", sql)
+
+    def test_to_sql_escapes_text(self):
+        sql = to_sql(parse('doc.status == "x\' OR 1=1 --"'), "Sales Invoice")
+        self.assertNotIn("'x' OR", sql)
 
 
-class TestParseConditions(unittest.TestCase):
-    """AND-chained conditions — parse_conditions/conditions_hold/conditions_sql."""
+class TestLockConditionParity(unittest.TestCase):
+    """The list view (to_sql) and a single document (holds) must agree for every operator."""
 
-    def test_single_clause_still_works(self):
-        self.assertEqual(
-            parse_conditions("outstanding_amount != 0"),
-            [("outstanding_amount", "!=", "0")],
+    CONDITIONS = (
+        "doc.idx == 2", "doc.idx != 2", "doc.idx > 2", "doc.idx < 2", "doc.idx >= 2", "doc.idx <= 2",
+        "doc.idx in (1, 3)", "doc.idx not in (1, 3)",
+        "doc.reference_type is None", "doc.reference_type is not None",
+        "doc.reference_type == 'User'", "doc.reference_type != 'User'",
+        "doc.reference_type not in ('User', 'Role')", "doc.reference_type in ('User', 'Role')",
+        "doc.status == 'Open' and doc.idx >= 2", "doc.status == 'Closed' or doc.reference_type is None",
+        "doc.date >= '2026-02-01'", "doc.date < '2026-02-01'", "doc.date is None",
+        "(doc.idx > 1 and doc.status == 'Open') or doc.reference_type == 'Role'",
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.names = []
+        rows = (
+            ("Open", 1, None, None), ("Open", 2, "User", "2026-01-15"), ("Closed", 3, "Role", "2026-02-01"),
+            ("Closed", 2, None, "2026-03-10"), ("Open", 3, "Role", None),
         )
+        for status, idx, reference_type, date in rows:
+            todo = frappe.get_doc({
+                "doctype": "ToDo", "description": "lock condition parity", "status": status,
+                "reference_type": reference_type, "date": date,
+                "reference_name": {"User": "Administrator", "Role": "System Manager"}.get(reference_type),
+            }).insert(ignore_permissions=True)
+            frappe.db.set_value("ToDo", todo.name, "idx", idx)
+            cls.names.append(todo.name)
 
-    def test_two_clauses_joined_by_and(self):
-        self.assertEqual(
-            parse_conditions("outstanding_amount != 0 AND docstatus = 1"),
-            [("outstanding_amount", "!=", "0"), ("docstatus", "=", "1")],
-        )
+    @classmethod
+    def tearDownClass(cls):
+        for name in cls.names:
+            frappe.delete_doc("ToDo", name, force=True, ignore_permissions=True)
 
-    def test_and_is_case_insensitive(self):
-        self.assertEqual(
-            parse_conditions("outstanding_amount != 0 and docstatus = 1"),
-            [("outstanding_amount", "!=", "0"), ("docstatus", "=", "1")],
-        )
-
-    def test_invalid_clause_fails_whole_chain(self):
-        self.assertIsNone(parse_conditions("outstanding_amount != 0 AND docstatus"))
-        self.assertIsNone(parse_conditions(""))
-        self.assertIsNone(parse_conditions(None))
-
-    def test_or_within_a_clause_still_rejected(self):
-        self.assertIsNone(
-            parse_conditions("outstanding_amount != 0 OR status = 'Draft'")
-        )
-
-    def test_conditions_hold_requires_all_clauses(self):
-        parsed = parse_conditions("outstanding_amount != 0 AND docstatus = 1")
-        doc = frappe._dict({"outstanding_amount": 500, "docstatus": 1})
-        self.assertTrue(conditions_hold(doc, parsed))
-        doc = frappe._dict({"outstanding_amount": 0, "docstatus": 1})
-        self.assertFalse(conditions_hold(doc, parsed))
-        doc = frappe._dict({"outstanding_amount": 500, "docstatus": 0})
-        self.assertFalse(conditions_hold(doc, parsed))
-
-    def test_conditions_sql_ands_fragments(self):
-        parsed = parse_conditions("outstanding_amount != 0 AND docstatus = 1")
-        sql = conditions_sql("Sales Invoice", parsed)
-        self.assertEqual(
-            sql,
-            "`tabSales Invoice`.`outstanding_amount` != '0' AND `tabSales Invoice`.`docstatus` = '1'",
-        )
+    def test_sql_and_document_agree(self):
+        columns = set(frappe.get_meta("ToDo").get_valid_columns())
+        for code in self.CONDITIONS:
+            tree = parse(code, columns)
+            in_sql = set(frappe.db.sql_list(
+                "select name from `tabToDo` where name in %s and {0}".format(to_sql(tree, "ToDo")),
+                (tuple(self.names),)))
+            by_doc = {name for name in self.names if holds(tree, frappe.get_doc("ToDo", name))}
+            self.assertEqual(in_sql, by_doc, code)
 
 
-class TestConditionHolds(unittest.TestCase):
-    def test_numeric_not_equal(self):
-        doc = frappe._dict({"outstanding_amount": 500})
-        self.assertTrue(condition_holds(doc, "outstanding_amount", "!=", "0"))
-        doc = frappe._dict({"outstanding_amount": 0})
-        self.assertFalse(condition_holds(doc, "outstanding_amount", "!=", "0"))
+class TestConvertLockConditions(TestLockConditionParity):
+    """The patch keeps the meaning of the old text, and a second run changes nothing."""
 
-    def test_string_equal(self):
-        doc = frappe._dict({"status": "Paid"})
-        self.assertTrue(condition_holds(doc, "status", "=", "'Paid'"))
-        self.assertFalse(condition_holds(doc, "status", "=", "'Unpaid'"))
+    LEGACY = (
+        ("idx != 2", "`tabToDo`.`idx` != '2'"),
+        ("idx = 2 AND status = 'Open'", "`tabToDo`.`idx` = '2' AND `tabToDo`.`status` = 'Open'"),
+        ("reference_type != 'User'", "`tabToDo`.`reference_type` != 'User'"),
+        ("reference_type is None AND idx > 1", "`tabToDo`.`reference_type` IS NULL AND `tabToDo`.`idx` > '1'"),
+        ("status = 'Closed' and idx < 3", "`tabToDo`.`status` = 'Closed' AND `tabToDo`.`idx` < '3'"),
+    )
 
-    def test_is_none(self):
-        doc = frappe._dict({"docstatus": None})
-        self.assertTrue(condition_holds(doc, "docstatus", "is", "None"))
-        doc = frappe._dict({"docstatus": 1})
-        self.assertFalse(condition_holds(doc, "docstatus", "is", "None"))
+    def test_converted_condition_selects_the_same_rows(self):
+        columns = set(frappe.get_meta("ToDo").get_valid_columns())
+        for legacy, old_sql in self.LEGACY:
+            converted = convert("ToDo", legacy)
+            self.assertTrue(converted, legacy)
+            old_rows = set(frappe.db.sql_list(
+                "select name from `tabToDo` where name in %s and {0}".format(old_sql), (tuple(self.names),)))
+            new_rows = set(frappe.db.sql_list(
+                "select name from `tabToDo` where name in %s and {0}".format(to_sql(parse(converted, columns), "ToDo")),
+                (tuple(self.names),)))
+            self.assertEqual(old_rows, new_rows, legacy)
 
-    def test_greater_less_than(self):
-        doc = frappe._dict({"qty": 15})
-        self.assertTrue(condition_holds(doc, "qty", ">", "10"))
-        self.assertFalse(condition_holds(doc, "qty", "<", "10"))
+    def test_converted_text_is_not_converted_again(self):
+        converted = convert("ToDo", "idx != 2 AND status = 'Open'")
+        self.assertEqual(converted, 'doc.idx is not None and doc.idx != 2 and doc.status == "Open"')
+        self.assertTrue(get_tree(converted))
 
-
-class TestConditionSql(unittest.TestCase):
-    def test_numeric_fragment(self):
-        # frappe.db.escape() quotes every value regardless of type (even
-        # ints) - MySQL coerces '0' to 0 against a numeric column, so this
-        # is correct even though it isn't bare-numeric SQL.
-        sql = condition_sql("Sales Invoice", "outstanding_amount", "!=", "0")
-        self.assertEqual(sql, "`tabSales Invoice`.`outstanding_amount` != '0'")
-
-    def test_string_fragment_is_escaped(self):
-        sql = condition_sql("Sales Invoice", "status", "=", "'Draft'")
-        self.assertIn("`tabSales Invoice`.`status` =", sql)
-        self.assertIn("Draft", sql)
-
-    def test_is_null(self):
-        sql = condition_sql("Sales Invoice", "docstatus", "is", "None")
-        self.assertEqual(sql, "`tabSales Invoice`.`docstatus` IS NULL")
+    def test_unconvertible_text_returns_none(self):
+        self.assertIsNone(convert("ToDo", "idx != 2 OR status = 'Open'"))
+        self.assertIsNone(convert("ToDo", "no_such_field = 1"))
 
 
 class TestTransactionLockIntegration(unittest.TestCase):
@@ -163,6 +196,7 @@ class TestTransactionLockIntegration(unittest.TestCase):
                     "doctype": "User",
                     "email": TEST_USER,
                     "first_name": "Transaction Lock Test",
+                    "mobile_no": "9999999999",
                     "send_welcome_email": 0,
                     "roles": [{"role": TEST_ROLE}],
                 }
@@ -179,7 +213,7 @@ class TestTransactionLockIntegration(unittest.TestCase):
             {
                 "document_type": "Sales Invoice",
                 "days_to_keep": 30,
-                "doctype_conditions": "outstanding_amount != 0",
+                "doctype_conditions": "doc.outstanding_amount != 0",
             },
         )
         self.settings.save(ignore_permissions=True)

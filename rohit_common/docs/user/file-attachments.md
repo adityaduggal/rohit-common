@@ -588,6 +588,8 @@ The last example is true if at least one row matches.
 | `doc.transaction_date >= "2026-01-01"` | A date cannot be compared with text | `doc.transaction_date and doc.transaction_date.year >= 2026`, or **Valid From** |
 | `[r for r in doc.get("items") if r.qty > doc.total_qty]` | `doc` is not visible after `if` inside `[...]` | A fixed value after `if` |
 
+The Doctype Conditions of Locked Doctypes in Rohit Settings use the same form, with fewer parts. See Transaction View Lock in the Rohit Settings guide.
+
 The rule cannot be saved if the condition has a syntax error, uses an unknown name or reads a field that the DocType does not have. Fields inside child table rows are not checked. A wrong field name there is always empty.
 
 If a condition fails for a document, the upload or submit stops with **Wrong Attachment Rule Condition**.
