@@ -16,6 +16,7 @@ Detailed guidance lives in `docs/claude/`, split by topic to keep this file shor
 
 - `docs/claude/dev-guide.md` — skills/domain knowledge needed, and all `bench` commands (tests, migrate, console).
 - `docs/claude/architecture-hooks.md` — how `hooks.py` wires the app together (`doc_events`, `scheduler_events`, permission overrides, `before_migrate`), and the `Rohit Settings` DocType that drives runtime config.
+- `docs/claude/architecture-stock-ledger-index.md` — the `rc_posting_dt` column and SQL rewrite that make backdated stock submits fast (remove on the v14 upgrade).
 - `docs/claude/architecture-transaction-lock.md` — the transaction view-lock feature (read-restriction on aged transactional docs), locked doctypes, bypass role, known gaps.
 - `docs/claude/architecture-gst-integration.md` — the `india_gst_api/` GST/ASP client layer, the WhiteBooks.in client and what each API family does, the async/background job pattern, and where custom DocTypes/validations live.
 
