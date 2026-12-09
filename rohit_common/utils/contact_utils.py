@@ -16,31 +16,28 @@ def rigpl_contact_query(doctype, txt, searchfield, start, page_len, filters):
     link_doctype = filters.pop("link_doctype")
     link_name = filters.pop("link_name")
 
+    values = {
+        "txt": "%" + txt + "%",
+        "_txt": txt.replace("%", ""),
+        "start": start,
+        "page_len": page_len,
+        "link_name": link_name,
+        "link_doctype": link_doctype,
+    }
     condition = ""
     meta = frappe.get_meta("Contact")
-    for fieldname, value in iteritems(filters):
+    for i, (fieldname, value) in enumerate(iteritems(filters)):
         if meta.get_field(fieldname) or fieldname in frappe.db.DEFAULT_COLUMNS:
-            condition += " and {field}={value}".format(
-                field=fieldname, value=frappe.db.escape(value))
+            condition += f" and `tabContact`.`{fieldname}` = %(filter_{i})s"
+            values[f"filter_{i}"] = value
 
     searchfields = meta.get_search_fields()
 
     if searchfield and (meta.get_field(searchfield) or searchfield in frappe.db.DEFAULT_COLUMNS):
         searchfields.append(searchfield)
 
-    columns = ""
-    if searchfields:
-        for fld in searchfields:
-            columns += f", `tabContact`.{fld}"
-
-    search_condition = ""
-    for field in searchfields:
-        if search_condition == "":
-            search_condition += "`tabContact`.`{field}` like %(txt)s".format(
-                field=field)
-        else:
-            search_condition += " or `tabContact`.`{field}` like %(txt)s".format(
-                field=field)
+    columns = "".join(f", `tabContact`.`{fld}`" for fld in searchfields)
+    search_condition = " or ".join(f"`tabContact`.`{fld}` like %(txt)s" for fld in searchfields)
 
     return frappe.db.sql(
         """select
@@ -60,18 +57,10 @@ def rigpl_contact_query(doctype, txt, searchfield, start, page_len, filters):
         limit %(start)s, %(page_len)s """.format(
             columns=columns,
             mcond=get_match_cond(doctype),
-            key=searchfield,
             search_condition=search_condition,
-            condition=condition or "",
+            condition=condition,
         ),
-        {
-            "txt": "%" + txt + "%",
-            "_txt": txt.replace("%", ""),
-            "start": start,
-            "page_len": page_len,
-            "link_name": link_name,
-            "link_doctype": link_doctype,
-        },
+        values,
     )
 
 
@@ -343,42 +332,42 @@ def exactly_one_primary_email(con_doc):
             break
 
 
+def get_contacts_phones(con_names):
+    """
+    Returns {Contact name: phone numbers as CSV text} for many Contacts, in one query.
+    A Contact without a phone is not in the result.
+    """
+    return _csv_by_contact("Contact Phone", "phone", con_names)
+
+
+def get_contacts_emails(con_names):
+    """
+    Returns {Contact name: emails as CSV text} for many Contacts, in one query.
+    A Contact without an email is not in the result.
+    """
+    return _csv_by_contact("Contact Email", "email_id", con_names)
+
+
 def get_contact_phones(con_name):
     """
     Returns phone numbers as CSV text for a Contact Name
     """
-    phones = ""
-    if "'" in con_name:
-        cond = f'''"{con_name}"'''
-    else:
-        cond = f"""'{con_name}'"""
-    query = f"""SELECT phone FROM `tabContact Phone`
-        WHERE parenttype = 'Contact' AND parent = {cond}"""
-    ph_nos = frappe.db.sql(query, as_dict=1)
-    if ph_nos:
-        for phone_nos in ph_nos:
-            if phones == "":
-                phones += phone_nos.phone
-            else:
-                phones += ", " + phone_nos.phone
-    return phones
+    return get_contacts_phones([con_name]).get(con_name, "")
 
 
 def get_contact_emails(con_name):
     """
     Returns emails for a Contact Name
     """
-    emails = ""
-    if "'" in con_name:
-        cond = f'''"{con_name}"'''
-    else:
-        cond = f"""'{con_name}'"""
-    em_dict = frappe.db.sql(f"""SELECT email_id FROM `tabContact Email`
-        WHERE parenttype = 'Contact' AND parent = {cond}""", as_dict=1)
-    if em_dict:
-        for email in em_dict:
-            if emails == "":
-                emails += email.email_id
-            else:
-                emails += ", " + email.email_id
-    return emails
+    return get_contacts_emails([con_name]).get(con_name, "")
+
+
+def _csv_by_contact(child_doctype, fieldname, con_names):
+    if not con_names:
+        return {}
+    rows = frappe.get_all(child_doctype, filters={"parenttype": "Contact", "parent": ["in", list(set(con_names))]},
+        fields=["parent", fieldname], order_by="parent, idx")
+    values = {}
+    for row in rows:
+        values.setdefault(row.parent, []).append(row.get(fieldname))
+    return {name: ", ".join(v for v in vals if v) for name, vals in values.items()}

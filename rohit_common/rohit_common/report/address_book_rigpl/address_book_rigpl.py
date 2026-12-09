@@ -5,12 +5,12 @@ from __future__ import unicode_literals
 import frappe
 import datetime
 import urllib.parse
-from ....utils.contact_utils import get_contact_phones, get_contact_emails
+from ....utils.contact_utils import get_contacts_phones, get_contacts_emails
 
 
 def execute(filters=None):
-    conditions, tbl_join, fd_add = get_conditions(filters)
-    data = get_entries(filters, conditions, tbl_join, fd_add)
+    conditions, values, tbl_join, fd_add = get_conditions(filters)
+    data = get_entries(filters, conditions, values, tbl_join, fd_add)
     columns, data = get_columns(filters, data)
 
     return columns, data
@@ -115,7 +115,7 @@ def get_columns(filters, data):
     return col_map, new_data
 
 
-def get_entries(filters, conditions, tbl_join, fd_add):
+def get_entries(filters, conditions, values, tbl_join, fd_add):
     data = []
     if filters.get("type") == "Address":
         if filters.get("orphaned") != 1:
@@ -171,61 +171,50 @@ def get_entries(filters, conditions, tbl_join, fd_add):
             WHERE con.name NOT IN (SELECT parent FROM `tabDynamic Link` WHERE parenttype = 'Contact'
             GROUP BY parent)
             ORDER BY con.name"""
-    data = frappe.db.sql(query, as_dict=1)
+    data = frappe.db.sql(query, values, as_dict=1)
     if filters.get("type") == "Contact":
+        names = [row.name for row in data]
+        phones = get_contacts_phones(names)
+        emails = get_contacts_emails(names)
         for row in data:
-            phone_nos = get_contact_phones(row.name)
-            emails = get_contact_emails(row.name)
-            row["phone"] = phone_nos
-            row["email"] = emails
+            row["phone"] = phones.get(row.name, "")
+            row["email"] = emails.get(row.name, "")
     return data
 
 
 def get_conditions(filters):
+    """Returns the SQL conditions with %(name)s placeholders, and the values for them."""
     cond = ""
+    values = {}
     tbl_join = ""
     fd_add = ""
     if filters.get("link_type"):
-        cond += f" AND dl.link_doctype = '{filters.get('link_type')}'"
+        cond += " AND dl.link_doctype = %(link_type)s"
+        values["link_type"] = filters["link_type"]
 
     if filters.get("linked_to"):
-        cond += f" AND dl.link_name = '{filters.get('linked_to')}'"
+        cond += " AND dl.link_name = %(linked_to)s"
+        values["linked_to"] = filters["linked_to"]
 
+    customer_join = """ LEFT JOIN `tabCustomer` cu ON dl.link_doctype = 'Customer'
+        AND dl.link_name = cu.name"""
     if filters.get("territory"):
         fd_add += ", cu.territory"
-        if tbl_join == "":
-            tbl_join += """ LEFT JOIN `tabCustomer` cu ON dl.link_doctype = 'Customer'
-                AND dl.link_name = cu.name"""
-        terr = frappe.get_doc("Territory", filters["territory"])
-        if terr.is_group == 1:
-            child_territories = frappe.db.sql(f"""SELECT name FROM `tabTerritory`
-                WHERE lft >= {terr.lft} AND rgt <= {terr.rgt}""", as_list=1)
-            for i in child_territories:
-                if child_territories[0] == i:
-                    cond += " AND (cu.territory = '%s'" % i[0]
-                elif child_territories[len(child_territories) - 1] == i:
-                    cond += " OR cu.territory = '%s')" % i[0]
-                else:
-                    cond += " OR cu.territory = '%s'" % i[0]
-        else:
-            cond += " AND cu.territory = '%s'" % filters["territory"]
+        tbl_join = customer_join
+        cond += " AND cu.territory IN (%s)" % tree_branch_query("Territory", "territory", filters, values)
 
     if filters.get("customer_group"):
         fd_add += ", cu.customer_group"
-        if tbl_join == "":
-            tbl_join += """ LEFT JOIN `tabCustomer` cu ON dl.link_doctype = 'Customer'
-                AND dl.link_name = cu.name"""
-        cg = frappe.get_doc("Customer Group", filters["customer_group"])
-        if cg.is_group == 1:
-            child_cgs = frappe.db.sql(f"""SELECT name FROM `tabCustomer Group`
-                WHERE lft >= {cg.lft} AND rgt <= {cg.rgt}""", as_list=1)
-            for i in child_cgs:
-                if child_cgs[0] == i:
-                    cond += " AND (cu.customer_group = '%s'" % i[0]
-                elif child_cgs[len(child_cgs) - 1] == i:
-                    cond += " OR cu.customer_group = '%s')" % i[0]
-                else:
-                    cond += " OR cu.customer_group = '%s'" % i[0]
-        else:
-            cond += " AND cu.customer_group = '%s'" % filters["customer_group"]
-    return cond, tbl_join, fd_add
+        tbl_join = customer_join
+        cond += " AND cu.customer_group IN (%s)" % tree_branch_query(
+            "Customer Group", "customer_group", filters, values)
+    return cond, values, tbl_join, fd_add
+
+
+def tree_branch_query(doctype, key, filters, values):
+    """Subquery for the name of a tree node and all its children, the node's lft and rgt go to values."""
+    node = frappe.db.get_value(doctype, filters[key], ["lft", "rgt"], as_dict=1)
+    if not node:
+        frappe.throw(f"{doctype} {filters[key]} does not exist")
+    values[f"{key}_lft"], values[f"{key}_rgt"] = node.lft, node.rgt
+    return f"SELECT name FROM `tab{doctype}` WHERE lft >= %({key}_lft)s AND rgt <= %({key}_rgt)s"
