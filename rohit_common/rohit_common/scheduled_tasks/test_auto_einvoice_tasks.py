@@ -95,6 +95,8 @@ class TestQueueLiveEinvoiceSubmission(unittest.TestCase):
         call = mock_enqueue.call_args
         self.assertEqual(call.args[0], tasks.submit_live_einvoice)
         self.assertEqual(call.kwargs["queue"], "short")
+        # Before the commit the submit holds the invoice locks and the job fails (#50)
+        self.assertTrue(call.kwargs["enqueue_after_commit"])
         self.assertEqual(call.kwargs["dtype"], "Sales Invoice")
         self.assertEqual(call.kwargs["dname"], "SINV-0001")
 

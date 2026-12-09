@@ -197,6 +197,8 @@ def queue_live_einvoice_submission(doc, method=None):
     """
     on_submit hook for Sales Invoice (see hooks.py). Enqueues the IRN on the
     short queue, so the user's submit request does not wait for the GST system.
+    The job waits for the commit: before it, the submit still holds the invoice row
+    locks, and a slow submit made the job fail with a lock wait (#50).
     """
     if not _live_einvoice_applicable(doc):
         return
@@ -204,6 +206,7 @@ def queue_live_einvoice_submission(doc, method=None):
         submit_live_einvoice,
         queue=LIVE_EINVOICE_QUEUE,
         timeout=60,
+        enqueue_after_commit=True,
         dtype=doc.doctype,
         dname=doc.name,
     )
