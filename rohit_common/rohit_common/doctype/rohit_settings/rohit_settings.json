@@ -50,6 +50,7 @@
   "enable_einvoice",
   "einvoice_itemwise_details",
   "einvoice_applicable_date",
+  "einvoice_retry_after_mins",
   "eway_bill_limit",
   "auto_generate_ewb_from_irn",
   "whitebooks_gst_client_id",
@@ -343,6 +344,14 @@
    "label": "eInvoice Applicable Date"
   },
   {
+   "default": "30",
+   "depends_on": "eval:doc.enable_einvoice===1",
+   "description": "After a failed IRN, the system skips the invoice for this many minutes, then tries again. 0 tries again at every 15 minute run. The system only sends invoices posted today.",
+   "fieldname": "einvoice_retry_after_mins",
+   "fieldtype": "Int",
+   "label": "Retry Failed eInvoice After (Minutes)"
+  },
+  {
    "depends_on": "eval:doc.enable_einvoice===1",
    "fieldname": "eway_bill_limit",
    "fieldtype": "Int",
@@ -423,7 +432,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-01 20:00:00.000000",
+ "modified": "2026-12-09 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "Rohit Settings",

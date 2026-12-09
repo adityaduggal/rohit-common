@@ -10,6 +10,7 @@ handling. All mocked (frappe, enqueue, generate_irn). The site tests for the
 Run: bench --site dev-rb-v12 run-tests --module rohit_common.rohit_common.scheduled_tasks.test_auto_einvoice_tasks
 """
 import unittest
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -119,6 +120,31 @@ class TestQueueLiveEinvoiceSubmission(unittest.TestCase):
         doc = SimpleNamespace(doctype="Sales Invoice", name="SINV-0001")
 
         tasks.queue_live_einvoice_submission(doc, method="on_submit")  # must not raise
+
+
+class TestRetryWindow(unittest.TestCase):
+    """The back-off after a failed IRN comes from Rohit Settings (#51)."""
+
+    @patch("rohit_common.rohit_common.scheduled_tasks.auto_einvoice_tasks.frappe")
+    def test_window_from_the_setting(self, mock_frappe):
+        cases = {None: 30, "": 30, 0: 0, "0": 0, 15: 15, "45": 45, -5: 0}
+        for value, minutes in cases.items():
+            mock_frappe.db.get_single_value.return_value = value
+            self.assertEqual(tasks._retry_after_mins(), minutes, repr(value))
+
+    @patch("rohit_common.rohit_common.scheduled_tasks.auto_einvoice_tasks.now_datetime")
+    @patch("rohit_common.rohit_common.scheduled_tasks.auto_einvoice_tasks.frappe")
+    def test_failures_are_counted_inside_the_window_only(self, mock_frappe, mock_now):
+        now = datetime(2026, 12, 9, 15, 0, 0)
+        mock_now.return_value = now
+        mock_frappe.db.get_single_value.return_value = 90
+        mock_frappe.get_all.return_value = [tasks.EINV_FAILURE_TITLE + "R2703921 (1205, 'Lock wait')"]
+
+        names = tasks._recent_einvoice_failures()
+
+        filters = mock_frappe.get_all.call_args.kwargs["filters"]
+        self.assertEqual(filters["creation"], [">", now - timedelta(minutes=90)])
+        self.assertEqual(names, ["R2703921 (1205, 'Lock wait')"])
 
 
 class TestSubmitLiveEinvoice(unittest.TestCase):

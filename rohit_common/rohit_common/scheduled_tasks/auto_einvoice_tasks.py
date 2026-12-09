@@ -17,7 +17,8 @@ SWEEP_TIME_BUDGET = 600
 SUBMIT_BATCH_SIZE = 200
 EINV_BATCH_SIZE = 100
 EINV_FAILURE_TITLE = "eInvoice Generation Failed for "
-EINV_RETRY_AFTER_HOURS = 24
+# Default of Rohit Settings "Retry Failed eInvoice After (Minutes)" (#51)
+EINV_RETRY_AFTER_MINS = 30
 UNPOSTED_BATCH_SIZE = 100
 UNPOSTED_FAILURE_TITLE = "Unposted Invoice Reset Failed for "
 
@@ -97,8 +98,8 @@ def make_einvoice_for_docs():
     Makes the einvoice for the Docs based on eInvoice Applicability and its Date.
     Only invoices posted today that have no IRN are sent: an older invoice is never
     sent by the system, so its IRN must be made by hand. Each run is limited by a batch size and a time budget. An invoice that failed in the
-    last EINV_RETRY_AFTER_HOURS is skipped, so a bad GSTIN or HSN does not make an ASP
-    call every 15 mins (#16).
+    last Retry Failed eInvoice After (Minutes) of Rohit Settings is skipped, so a bad GSTIN
+    or HSN does not make an ASP call every 15 mins (#16).
     """
     einv_app = flt(frappe.get_value("Rohit Settings", "Rohit Settings", "enable_einvoice"))
     if einv_app != 1:
@@ -173,11 +174,17 @@ def make_pending_einvoices(from_date=None, send=0):
 
 
 def _recent_einvoice_failures():
-    """Invoice names whose eInvoice failed within the last EINV_RETRY_AFTER_HOURS."""
-    cutoff = add_to_date(now_datetime(), hours=-EINV_RETRY_AFTER_HOURS)
+    """Invoice names whose eInvoice failed within the retry window of Rohit Settings."""
+    cutoff = add_to_date(now_datetime(), minutes=-_retry_after_mins())
     titles = frappe.get_all("Error Log", pluck="method",
         filters={"method": ["like", EINV_FAILURE_TITLE + "%"], "creation": [">", cutoff]})
     return list({title[len(EINV_FAILURE_TITLE):] for title in titles})
+
+
+def _retry_after_mins():
+    """Minutes to skip an invoice after a failed IRN. Blank uses the default, 0 never skips."""
+    value = frappe.db.get_single_value("Rohit Settings", "einvoice_retry_after_mins")
+    return EINV_RETRY_AFTER_MINS if value in (None, "") else max(cint(value), 0)
 
 
 # ---------------------------------------------------------------------------
@@ -231,7 +238,7 @@ def _live_einvoice_applicable(doc):
 def submit_live_einvoice(dtype, dname):
     """
     The live-path job body. A failure is logged with the same title the sweep
-    uses, so the sweep backs off this invoice for EINV_RETRY_AFTER_HOURS, and is
+    uses, so the sweep backs off this invoice for the retry window of Rohit Settings, and is
     re-raised so RQ marks the job failed.
     """
     try:
