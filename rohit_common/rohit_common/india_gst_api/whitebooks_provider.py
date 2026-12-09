@@ -23,9 +23,11 @@ GST-API zips):
 - Public GST / GST returns: rooted paths (/public/search), no family prefix.
 - Every reply is {"status_cd", "status_desc", "error", "data"}.
 
-UNVERIFIED until the first sandbox run of whitebooks_sandbox_probe.py (then
-remove this note): the AuthToken/TokenExpiry field names, the e-Invoice
-success status_cd spelling, and the token-expired error codes below.
+Confirmed in production for e-Invoice: the AuthToken/TokenExpiry field names,
+the success status_cd spelling and the token-expired codes below.
+UNVERIFIED until the e-Way Bill sandbox run of whitebooks_sandbox_probe.py
+(#32, then remove this note): the same fields and codes for the e-Way Bill
+session.
 """
 import json
 from urllib.parse import urlparse

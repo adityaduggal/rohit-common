@@ -739,7 +739,7 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
     flagged UNVERIFIED in the module docstring — confirm against WhiteBooks'
     actual docs/sandbox response before trusting this in production, per the
     design doc's Premise 2/3 "documented, not yet verified" corrections.
-- [ ] **T2 (P1, human: ~2 hrs / CC: ~20 min)** — india_gst_api — Confirm push-vs-poll async model against WhiteBooks docs/sandbox before webhook design proceeds
+- [x] **T2 (closed 2026-12-10)** — india_gst_api — Push-vs-poll async model. Closed: the live path is synchronous and works in production (T10). The webhook code is deleted (`whitebooks_einv_eway_cutover` patch), so nothing is left to delete.
   - Surfaced by: cross-model tension 2 (blocking dependency)
   - Files: `india_gst_api/`
   - Verify: WhiteBooks API reference or sandbox test confirms webhook push (not polling)

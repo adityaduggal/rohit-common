@@ -14,11 +14,9 @@ get_static_client_headers()) plus a registered email query param
 (whitebooks_provider.get_registered_email()). Endpoint paths confirmed as
 /public/search and /public/rettrack (rooted, no /gst prefix).
 
-Response *body* shape is still an UNVERIFIED ASSUMPTION (see the module
-note in gst_public_api.py above search_gstin_whitebooks()) — these tests
-prove the request is built correctly and the raw JSON response is returned
-as-is; they do not prove WhiteBooks' actual response matches what
-get_arn_status() expects. That needs a real WhiteBooks sandbox call.
+The response shape was confirmed in production (see the module note in
+gst_public_api.py). These tests prove the request is built correctly and the raw
+JSON response is returned as-is.
 
 Run: <bench-root>/env/bin/python -m pytest rohit_common/rohit_common/india_gst_api/test_whitebooks_public_api.py -v
 """

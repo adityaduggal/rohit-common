@@ -6,9 +6,9 @@ e-Invoice (IRN) generation on WhiteBooks.in, and the IRP payload builders.
 Charteredinfo/TaxPro was removed 2026-10-27 (issues #17, #19). The request,
 auth and reply envelope live in whitebooks_provider.einvoice_request().
 
-UNVERIFIED until the first sandbox run of whitebooks_sandbox_probe.py: the
-duplicate-IRN code (NIC uses 2150) and that GETIRNBYDOCDETAILS takes the doc
-type as param1 and docnum/docdate as headers, as the Postman collection shows.
+Confirmed on the WhiteBooks sandbox (2026-11-12) and in production: the
+duplicate-IRN code is 2150, and GETIRNBYDOCDETAILS takes the doc type as param1
+and docnum/docdate as headers.
 """
 import json
 import frappe
