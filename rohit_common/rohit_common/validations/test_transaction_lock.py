@@ -3,6 +3,7 @@
 # For license information, please see license.txt
 from __future__ import unicode_literals
 
+import datetime
 import unittest
 
 import frappe
@@ -82,6 +83,13 @@ class TestLockCondition(unittest.TestCase):
         self.assertFalse(holds(parse("doc.n < 0"), doc))
         self.assertFalse(holds(parse("doc.n in (0, 1)"), doc))
         self.assertTrue(holds(parse("doc.n not in (0, 1)"), doc))
+
+    def test_holds_time_field(self):
+        # a Time field loads as timedelta from the DB
+        tree = parse('doc.posting_time != "23:59:59"')
+        self.assertFalse(holds(tree, {"posting_time": datetime.timedelta(hours=23, minutes=59, seconds=59)}))
+        self.assertTrue(holds(tree, {"posting_time": datetime.timedelta(hours=10, minutes=30)}))
+        self.assertFalse(holds(tree, {"posting_time": "23:59:59"}))
 
     def test_to_sql(self):
         self.assertEqual(to_sql(parse("doc.outstanding_amount > 0"), "Sales Invoice"),

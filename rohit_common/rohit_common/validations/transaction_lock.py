@@ -7,7 +7,7 @@ import re
 import frappe
 from frappe.utils import add_days, getdate, nowdate
 
-from rohit_common.rohit_common.validations.lock_condition import get_tree, holds, to_sql
+from rohit_common.rohit_common.validations.lock_condition import get_fields, get_tree, holds, to_sql
 
 # Single source of truth for which doctypes participate in the transaction
 # view-lock and which field on each holds the transaction date. Rohit
@@ -28,6 +28,7 @@ LOCKED_DOCTYPE_DATE_FIELDS = {
     "Delivery Note": "posting_date",
     "Purchase Receipt": "posting_date",
     "Stock Entry": "posting_date",
+    "Stock Reconciliation": "posting_date",
     "Quotation": "transaction_date",
     "Sales Order": "transaction_date",
     "Purchase Order": "transaction_date",
@@ -238,6 +239,21 @@ def _make_permission_query_conditions(doctype):
     return _fn
 
 
+def _ledger_exception_sql(row, sle_alias):
+    """
+    The doctype_conditions exception as SQL on a Stock Ledger Entry alias, or ""
+    when the condition uses a field the ledger row does not have (e.g. a field
+    only on the voucher). Then the voucher stays hidden, as before.
+    """
+    tree = get_tree(row.doctype_conditions)
+    if not tree:
+        return ""
+    columns = set(frappe.get_meta("Stock Ledger Entry").get_valid_columns())
+    if not get_fields(tree) <= columns:
+        return ""
+    return to_sql(tree, "Stock Ledger Entry").replace("`tabStock Ledger Entry`", sle_alias)
+
+
 def get_voucher_type_lock_condition(sle_alias, voucher_type_field, date_field, user):
     """
     Parameterized SQL condition for reports that mix several voucher types
@@ -263,10 +279,14 @@ def get_voucher_type_lock_condition(sle_alias, voucher_type_field, date_field, u
         cutoff_key = f"lock_cutoff_{idx}"
         values[vt_key] = row.document_type
         values[cutoff_key] = add_days(nowdate(), -int(row.days_to_keep))
-        clauses.append(
+        clause = (
             f"({sle_alias}.{voucher_type_field} = %({vt_key})s "
-            f"AND {sle_alias}.{date_field} <= %({cutoff_key})s)"
+            f"AND {sle_alias}.{date_field} <= %({cutoff_key})s"
         )
+        exception = _ledger_exception_sql(row, sle_alias)
+        if exception:
+            clause += f" AND NOT {exception}"
+        clauses.append(clause + ")")
     if not clauses:
         return "", {}
     return " AND NOT (" + " OR ".join(clauses) + ")", values

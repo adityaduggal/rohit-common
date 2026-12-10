@@ -125,7 +125,8 @@ def validate(code, doctype, label):
 
 def _compare(actual, op, value):
     # SQL compares a date column with text, so a date field does too. ISO text sorts like dates.
-    if isinstance(actual, datetime.date) and isinstance(value, str):
+    # A Time field loads as timedelta. str() gives 23:59:59, so == and != work; ordering of times below 10:00 does not.
+    if isinstance(actual, (datetime.date, datetime.time, datetime.timedelta)) and isinstance(value, str):
         actual = str(actual)
     if op == "is None":
         return actual is None
