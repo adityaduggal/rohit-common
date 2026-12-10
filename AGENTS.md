@@ -1,6 +1,13 @@
-# CLAUDE.md
+# rohit_common
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file gives guidance to every coding agent that works in this repository.
+Shared rules: adityaduggal/ai-coding `rules/frappe-rules.md` (read its v13 notes) and `rules/env-check.md`.
+
+## The user does these, never the agent
+
+- Never run `bench migrate` or `run-tests`. The user runs them.
+- Never commit, push or close an issue without the user's go-ahead. The user runs the tests first.
+- Bare issue numbers (for example "#250") are rigpl-erpnext issues. rohit-common issues are written `rohit-common#30`.
 
 ## What this is
 
@@ -24,6 +31,13 @@ Detailed guidance lives in `docs/claude/`, split by topic to keep this file shor
 
 Each `run-tests` command for the user has `--skip-before-tests --skip-test-records`, and uses `--module`, never `--doctype`. The reasons are in `docs/claude/dev-guide.md`.
 
+Write tests that use a real site, not stub mocks. rohit_common tests run on `dev-rb-v12`. rigpl_erpnext tests run on `dev-rigpl-v12`.
+
+## Code
+
+- Reports use `frappe.get_list` or permitted names. `get_all`, `frappe.qb` and SQL skip User Permissions.
+- To re-run a patch, edit it and bump its suffix in `patches.txt`. Never add a `_v2` patch file.
+
 ## Python requirements
 
 On branch `version-13`, `requirements.txt` must stay compatible with `frappe/requirements.txt` and `erpnext/requirements.txt` on their `version-13` branches, so `pip install -e apps/frappe` reports no `rohit-common` conflict.
@@ -35,7 +49,7 @@ On branch `version-13`, `requirements.txt` must stay compatible with `frappe/req
 
 ## GitHub
 
-All GitHub repos, issues and PRs for this project are in `adityaduggal`, never in `erpnext-apps`. The `erpnext-apps` git remote is a read-only upstream: do not create issues or PRs there. Always pass `-R adityaduggal/<repo>` to `gh`: `adityaduggal/rohit-common` and `adityaduggal/rigpl-erpnext`.
+All GitHub repos, issues and PRs for this project are in `adityaduggal`, never in `erpnext-apps`. The `erpnext-apps` git remote is a read-only upstream: do not create issues or PRs there. Push to the `upstream` remote (adityaduggal/rohit-common). Always pass `-R adityaduggal/<repo>` to `gh`: `adityaduggal/rohit-common` and `adityaduggal/rigpl-erpnext`.
 
 ## Bash output
 
