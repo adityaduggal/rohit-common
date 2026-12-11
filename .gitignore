@@ -23,3 +23,5 @@ tags
 *.key
 *.bak
 # END ai-coding managed
+
+.continue/
