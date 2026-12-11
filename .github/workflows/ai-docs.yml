@@ -1,0 +1,21 @@
+name: AI docs
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: adityaduggal/ai-coding
+          ref: 19f75e07e0e21dd1d97a98ceb1cc7d4b4b76ebf0
+          path: .ai-coding
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Check AGENTS.md and SKILL.md size caps
+        run: python3 .ai-coding/scripts/agent-docs-lint.py .
