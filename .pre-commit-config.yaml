@@ -73,3 +73,12 @@ repos:
     rev: v8.30.1
     hooks:
       - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: forbid-secret-files
+        name: Never commit .env, keys or backups (standards/gitignore.txt)
+        language: fail
+        entry: Remove the file from the index with git rm --cached
+        files: '(^|/)\.env(\..*)?$|\.(pem|key|bak)$'
+        exclude: '(^|/)\.env\.example$'
