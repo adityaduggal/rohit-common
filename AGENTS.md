@@ -31,7 +31,7 @@ Detailed guidance lives in `docs/claude/`, split by topic to keep this file shor
 
 Each `run-tests` command for the user has `--skip-before-tests --skip-test-records`, and uses `--module`, never `--doctype`. The reasons are in `docs/claude/dev-guide.md`.
 
-Write tests that use a real site, not stub mocks. rohit_common tests run on `dev-rb-v12`. rigpl_erpnext tests run on `dev-rigpl-v12`.
+Write tests that use a real site, not stub mocks. Tests run on the site in `$SITE` (`.env`, template `.env.example`).
 
 ## Code
 

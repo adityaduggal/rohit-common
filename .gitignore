@@ -14,3 +14,13 @@ tags
 # Claude Code local settings (personal overrides)
 # ==========================================
 .claude/settings.local.json
+
+# BEGIN ai-coding managed: do not edit, run scripts/sync-gitignore.py
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.bak
+# END ai-coding managed
+.continue/
