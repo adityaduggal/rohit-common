@@ -9,6 +9,7 @@ import frappe
 
 TEST_USER = "test-contact-perm@example.com"
 TEST_ROLE = "Sales User"
+TEST_CONTACT = "Perm Test Contact"
 
 
 class TestContactUserPermissions(unittest.TestCase):
@@ -16,18 +17,31 @@ class TestContactUserPermissions(unittest.TestCase):
 		self.address = frappe.db.get_value("Address", {}, "name")
 		if not self.address:
 			self.skipTest("No Address on the site")
-		if not frappe.db.exists("User", TEST_USER):
-			frappe.get_doc(
-				{
-					"doctype": "User",
-					"email": TEST_USER,
-					"first_name": "Contact Perm Test",
-					"mobile_no": "9999999999",
-					"send_welcome_email": 0,
-				}
-			).insert(ignore_permissions=True)
-		frappe.get_doc("User", TEST_USER).add_roles(TEST_ROLE)
-		self.contact = frappe.get_doc({"doctype": "Contact", "first_name": "Perm Test Contact"})
+		self.delete_test_user()
+		# One insert with the role: a second save of the User makes Frappe create the Contact of the User
+		# again, because the example.com email is removed and the first Contact cannot be found.
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": TEST_USER,
+				"first_name": "Contact Perm Test",
+				"mobile_no": "9999999999",
+				"send_welcome_email": 0,
+				"roles": [{"role": TEST_ROLE}],
+			}
+		).insert(ignore_permissions=True)
+		customer = frappe.db.get_value("Customer", {}, "name")
+		if not customer:
+			self.skipTest("No Customer on the site")
+		# validate_contact_master needs a phone and a link to a master
+		self.contact = frappe.get_doc(
+			{
+				"doctype": "Contact",
+				"first_name": TEST_CONTACT,
+				"phone_nos": [{"phone": "9999999998", "is_primary_mobile_no": 1}],
+				"links": [{"link_doctype": "Customer", "link_name": customer}],
+			}
+		)
 		self.contact.insert(ignore_permissions=True)
 		for allow, value in (("Address", self.address), ("Contact", self.contact.name)):
 			frappe.get_doc(
@@ -41,9 +55,22 @@ class TestContactUserPermissions(unittest.TestCase):
 			).insert(ignore_permissions=True)
 		frappe.clear_cache(user=TEST_USER)
 
+	@staticmethod
+	def delete_test_user():
+		"""Deletes the rows of the test. The rollback is not enough: the saves of the User and the Contact commit."""
+		for name in frappe.get_all(
+			"Contact", or_filters={"user": TEST_USER, "first_name": TEST_CONTACT}, pluck="name"
+		):
+			frappe.delete_doc("Contact", name, force=1, ignore_permissions=True)
+		frappe.db.delete("User Permission", {"user": TEST_USER})
+		if frappe.db.exists("User", TEST_USER):
+			frappe.delete_doc("User", TEST_USER, force=1, ignore_permissions=True)
+
 	def tearDown(self):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
+		self.delete_test_user()
+		frappe.db.commit()
 		frappe.clear_cache(user=TEST_USER)
 
 	def test_address_link_ignores_user_permissions(self):
