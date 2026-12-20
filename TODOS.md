@@ -23,9 +23,8 @@ of after. Standard practice for any repo with a real pre-commit config.
 to run `bench run-tests`, which adds real workflow complexity - not a
 copy-paste GitHub Action. Some upfront setup cost.
 
-**Context:** This bench runs Frappe v13 (13.58.22), and this app's pre-commit
-config deliberately matches that version's actual tooling (black + isort +
-flake8, not ruff - see `.claude/skills/frappe-dev/SKILL.md` for why). Any CI
+**Context:** This bench runs Frappe v13 (13.58.22). The pre-commit config uses
+the ruff toolchain (ai-coding#20; see `docs/claude/house-style.md`). Any CI
 setup should pin the same Python/MariaDB versions as this bench to stay
 representative.
 
