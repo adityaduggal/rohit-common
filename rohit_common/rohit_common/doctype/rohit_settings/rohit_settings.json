@@ -166,7 +166,7 @@
   },
   {
    "fieldname": "api_secret",
-   "fieldtype": "Data",
+   "fieldtype": "Password",
    "label": "API Secret"
   },
   {
@@ -205,7 +205,7 @@
   },
   {
    "fieldname": "email_api_key",
-   "fieldtype": "Data",
+   "fieldtype": "Password",
    "label": "API Key"
   },
   {
@@ -432,7 +432,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-09 20:00:00.000000",
+ "modified": "2026-12-30 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "Rohit Settings",
