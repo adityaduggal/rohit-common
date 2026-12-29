@@ -34,6 +34,8 @@ from .eway_bill_api import get_eway_distance, get_taxes_type, get_transport_mode
 
 DUPLICATE_IRN_ERROR_CODE = "2150"
 EWB_FAILURE_TITLE = "e-Way Bill from IRN Failed for "
+# The Items Synopsis and the Net Total may differ by less than this
+SYNOPSIS_TOLERANCE = 0.1
 
 
 def generate_irn(dtype, dname):
@@ -315,11 +317,13 @@ def get_einv_item_rows(dtd):
 	if cint(frappe.db.get_single_value("Rohit Settings", "einvoice_itemwise_details")):
 		return dtd.items
 	rows = dtd.items_synopsis
-	synopsis_total = round(sum(flt(row.base_amount) for row in rows), 1)
-	if not rows or synopsis_total != round(flt(dtd.base_net_total), 1):
+	# Compare the difference: two equal totals can round apart as floats (#66)
+	synopsis_total = flt(sum(flt(row.base_amount) for row in rows), 2)
+	net_total = flt(dtd.base_net_total, 2)
+	if not rows or abs(flt(synopsis_total - net_total, 2)) >= SYNOPSIS_TOLERANCE:
 		frappe.throw(
 			f"Items Synopsis of {dtd.name} totals {synopsis_total} but the Net Total is "
-			f"{flt(dtd.base_net_total)}. Save the invoice again to rebuild it.",
+			f"{net_total}. Save the invoice again to rebuild it.",
 			title="eInvoice Items Synopsis Mismatch",
 		)
 	return rows

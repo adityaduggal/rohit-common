@@ -403,6 +403,28 @@ class TestEinvoiceItems(SiteTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			einv.get_einv_item_details("Sales Invoice", name)
 
+	def unsaved_invoice(self, amounts, net_total):
+		doc = frappe.new_doc("Sales Invoice")
+		doc.base_net_total = net_total
+		doc.set("items_synopsis", [])  # new_doc leaves an empty child table unset
+		for amount in amounts:
+			doc.append("items_synopsis", {"base_amount": amount})
+		return doc
+
+	def test_total_ending_in_5_paise_is_not_a_mismatch(self):
+		"""The float sum of these rows is 91297.65000000001 (rohit-common#66)"""
+		self.set_itemwise(0)
+		doc = self.unsaved_invoice([27499.50, 57160.35, 6637.80], 91297.65)
+
+		self.assertEqual(len(einv.get_einv_item_rows(doc)), 3)
+
+	def test_difference_of_10_paise_or_an_empty_synopsis_throws(self):
+		self.set_itemwise(0)
+		rows = [27499.50, 57160.35, 6637.80]
+		for amounts, net_total in ((rows, 91297.75), (rows, 91297.55), ([], 0)):
+			with self.assertRaises(frappe.ValidationError):
+				einv.get_einv_item_rows(self.unsaved_invoice(amounts, net_total))
+
 	def test_synopsis_builder_fetches_tariffs_in_one_query(self):
 		from rohit_common.rohit_common.validations.sales_invoice import get_item_synopsis
 
