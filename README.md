@@ -159,7 +159,7 @@ Automated jobs executed via the Frappe scheduler:
 - **`auto_einvoice_tasks`**: Periodically processes drafts marked for submission and generates pending IRN records.
 - **`auto_refresh_gstin_auth_code`**: Renews authentication API tokens daily.
 - **`delete_unneeded_files`**: Cleans up files lacking URLs, purges files flagged for deletion, and moves files to designated archive directories.
-- **`auto_delete_version`**: Prunes historical `Version` logs older than the threshold to minimize DB table bloat.
+- **`auto_delete_version`**: Prunes historical `Version` logs older than the threshold to minimize DB table bloat. The weekly `db_housekeeping` job runs it.
 - **`auto_update_from_erp`**: Syncs export details (e.g. shipping bills) from a remote master ERP instance using login credentials.
 
 ### 5. Utility Layer (`utils/`)

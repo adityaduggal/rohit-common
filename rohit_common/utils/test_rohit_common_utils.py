@@ -1,8 +1,5 @@
-# -*- coding: utf-8 -*-
 # Copyright (c) 2026, Rohit Industries Group Private Limited and Contributors.
 # For license information, please see license.txt
-from __future__ import unicode_literals
-
 import os
 import re
 import unittest
@@ -10,17 +7,21 @@ from unittest.mock import MagicMock, patch
 
 import frappe
 import requests
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import get_files_path, random_string
+from frappe.utils.password import remove_encrypted_password, set_encrypted_password
 
 from rohit_common.rohit_common.validations import google_maps
 from rohit_common.utils import email_utils
 from rohit_common.utils.query_guard import assert_max_queries
 from rohit_common.utils.rohit_common_utils import rebuild_tree, sanitize_dynamic_link
 
-
 TEST_FILE_NAMES = [
-	"test-n1-tree-root-a", "test-n1-tree-root-b", "test-n1-tree-child-a",
-	"test-n1-tree-leaf-a", "test-n1-tree-leaf-b",
+	"test-n1-tree-root-a",
+	"test-n1-tree-root-b",
+	"test-n1-tree-child-a",
+	"test-n1-tree-leaf-a",
+	"test-n1-tree-leaf-b",
 ]
 TEST_LEAF_FILE_NAMES = ["test-n1-tree-leaf-a", "test-n1-tree-leaf-b"]
 
@@ -115,9 +116,13 @@ class TestRebuildTree(unittest.TestCase):
 		leaf_b_lft, leaf_b_rgt = self._lft_rgt(self.leaf_b.name)
 
 		# Every node: rgt > lft
-		for lft, rgt in [(root_a_lft, root_a_rgt), (root_b_lft, root_b_rgt),
-						  (child_a_lft, child_a_rgt), (leaf_a_lft, leaf_a_rgt),
-						  (leaf_b_lft, leaf_b_rgt)]:
+		for lft, rgt in [
+			(root_a_lft, root_a_rgt),
+			(root_b_lft, root_b_rgt),
+			(child_a_lft, child_a_rgt),
+			(leaf_a_lft, leaf_a_rgt),
+			(leaf_b_lft, leaf_b_rgt),
+		]:
 			self.assertGreater(rgt, lft)
 
 		# Containment: child_a and leaf_a fall inside root_a's range
@@ -168,8 +173,7 @@ class TestAddressContactHooks(unittest.TestCase):
 
 	@patch.object(email_utils.requests, "get", side_effect=requests.ConnectionError)
 	def test_address_save_does_not_scan_dynamic_link(self, _get):
-		names = frappe.get_all("Address", filters={"disabled": 0, "country": "India"},
-			pluck="name", limit=50)
+		names = frappe.get_all("Address", filters={"disabled": 0, "country": "India"}, pluck="name", limit=50)
 		# A name with special characters would be renamed, which is a different path
 		name = next((n for n in names if re.fullmatch(r"[A-Za-z0-9\-]+", n)), None)
 		if not name:
@@ -189,16 +193,21 @@ class TestAddressContactHooks(unittest.TestCase):
 
 		# The removed scan was `parent NOT IN (SELECT name FROM tabAddress)`. Frappe's own
 		# child-table save also has `name not in (...)`, but only for this Address's rows.
-		scans = [q for q in statements if "Dynamic Link" in q
-			and re.search(r"NOT\s+IN\s*\(\s*SELECT", q, re.IGNORECASE)]
+		scans = [
+			q
+			for q in statements
+			if "Dynamic Link" in q and re.search(r"NOT\s+IN\s*\(\s*SELECT", q, re.IGNORECASE)
+		]
 		self.assertEqual(scans, [])
 
 	def test_daily_cleanup_deletes_only_orphan_links(self):
 		orphan = "test-orphan-dl-" + random_string(8)
-		frappe.db.sql("""INSERT INTO `tabDynamic Link`
+		frappe.db.sql(
+			"""INSERT INTO `tabDynamic Link`
 			(name, parent, parenttype, parentfield, link_doctype, link_name)
 			VALUES (%(name)s, %(parent)s, 'Address', 'links', 'Customer', 'X')""",
-			{"name": orphan, "parent": "no-such-address-" + random_string(8)})
+			{"name": orphan, "parent": "no-such-address-" + random_string(8)},
+		)
 		kept = frappe.db.get_value("Dynamic Link", {"parenttype": "Address"}, "name")
 		kept = kept if kept != orphan else None
 
@@ -212,8 +221,12 @@ class TestAddressContactHooks(unittest.TestCase):
 	@patch.object(email_utils.requests, "get", side_effect=requests.ConnectionError)
 	def test_new_user_gets_its_contact(self, _get):
 		email = f"test-n20-{random_string(8).lower()}@example.com"
-		frappe.get_doc({"doctype": "User", "email": email, "first_name": "Issue Twenty",
-			"send_welcome_email": 0}).insert(ignore_permissions=True)
+		user = frappe.get_doc(
+			{"doctype": "User", "email": email, "first_name": "Issue Twenty", "send_welcome_email": 0}
+		)
+		# A site can make User fields such as mobile_no mandatory
+		user.flags.ignore_mandatory = True
+		user.insert(ignore_permissions=True)
 		self.assertTrue(frappe.db.exists("Contact", {"user": email}))
 
 	@patch.object(google_maps, "get_google_maps_key_url", return_value=("key", "https://maps.test/"))
@@ -234,3 +247,52 @@ class TestAddressContactHooks(unittest.TestCase):
 		self.assertEqual(len(info_calls), 1)
 		for call in mock_get.call_args_list:
 			self.assertEqual(call.kwargs["timeout"], email_utils.timeout)
+
+
+class TestBouncifyKey(FrappeTestCase):
+	"""Issue #47: email_api_key is a Password field, and an empty one blocks no save"""
+
+	def setUp(self):
+		frappe.local.bouncify_credits = None
+		# Raw write on purpose: the test sets the stored row, not the Password store.
+		# nosemgrep
+		frappe.db.set_value(
+			"Rohit Settings", None, {"email_base_link": "https://bouncify.test/", "email_api_key": ""}
+		)
+		remove_encrypted_password("Rohit Settings", "Rohit Settings", "email_api_key")
+
+	def tearDown(self):
+		frappe.db.rollback()
+		frappe.local.bouncify_credits = None
+
+	def test_key_is_read_from_the_password_store(self):
+		set_encrypted_password("Rohit Settings", "Rohit Settings", "test-key", "email_api_key")
+		# Writes the mask that a save leaves in the row.
+		# nosemgrep
+		frappe.db.set_value("Rohit Settings", None, "email_api_key", "*" * 8)
+
+		self.assertEqual(email_utils.get_bouncify_api_key(), ("test-key", "https://bouncify.test/"))
+
+	@patch.object(email_utils.requests, "get")
+	def test_empty_key_keeps_the_email_and_calls_nothing(self, mock_get):
+		email = f"test-n47-{random_string(8).lower()}@example.com"
+
+		self.assertEqual(email_utils.single_email_validations(email), email)
+		mock_get.assert_not_called()
+
+	@patch.object(email_utils, "get_bouncify_api_key", return_value=("key", "https://bouncify.test/"))
+	@patch.object(email_utils.requests, "get")
+	def test_credits_are_read_from_the_info_reply(self, mock_get, _key):
+		mock_get.return_value = MagicMock(
+			text='{"success": true, "credits_info": {"credits_remaining": 100}}'
+		)
+
+		self.assertEqual(email_utils.get_bouncify_credits(), 100)
+
+	@patch.object(email_utils, "get_bouncify_api_key", return_value=("key", "https://bouncify.test/"))
+	@patch.object(email_utils.requests, "get")
+	def test_credits_are_zero_when_the_reply_has_none(self, mock_get, _key):
+		for text in ('{"success": false, "result": "Invalid API key"}', "<html>", "null"):
+			mock_get.return_value = MagicMock(text=text)
+
+			self.assertEqual(email_utils.fetch_bouncify_credits(), 0, text)
