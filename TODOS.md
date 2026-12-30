@@ -5,33 +5,21 @@ every idea - only things explicitly deferred during a review rather than done.
 
 ---
 
-## CI workflow (GitHub Actions)
+## Bench tests in CI
 
-**What:** Add `.github/workflows/ci.yml` running `pre-commit run --all-files`
-and `bench run-tests --app rohit_common` on every push/PR.
+**What:** Run `bench run-tests --app rohit_common` in CI on each pull request.
 
-**Why:** The N+1-elimination pass (2026) added `.pre-commit-config.yaml`,
-`.flake8`, and `pyproject.toml` (black/isort) to this repo, plus real test
-coverage for the fixed hotspots. None of that runs automatically today -
-violations and regressions are only caught if someone runs the commands
-locally.
+**Why:** CI already runs the pre-commit hooks, the security checks and the docs
+checks on what a pull request changes. It does not run the tests. Test
+regressions are only caught when someone runs them locally.
 
-**Pros:** Catches lint violations and test regressions before merge instead
-of after. Standard practice for any repo with a real pre-commit config.
-
-**Cons:** Needs a bench-in-CI setup (a full site + MariaDB service container)
-to run `bench run-tests`, which adds real workflow complexity - not a
-copy-paste GitHub Action. Some upfront setup cost.
-
-**Context:** This bench runs Frappe v13 (13.58.22). The pre-commit config uses
-the ruff toolchain (ai-coding#20; see `docs/ai/house-style.md`). Any CI
-setup should pin the same Python/MariaDB versions as this bench to stay
-representative.
+**Cons:** Needs a bench in CI (a site and a MariaDB service container). This
+bench runs Frappe v13 (13.58.22), so CI must use the same Python and MariaDB
+versions.
 
 **Effort:** S (human ~1-2 hrs / CC ~10 min)
 **Priority:** P2
-**Depends on:** Nothing - the pre-commit config and tests it would run already
-exist as of this pass.
+**Depends on:** Nothing.
 
 ---
 
@@ -46,12 +34,10 @@ with N items, this is roughly 3-5x redundant Sales Invoice fetches plus one
 `frappe.get_doc("GST HSN Code", ...)` per item (only `description` and
 `is_service` are actually used from that doc).
 
-**Why deferred:** CLAUDE.md's `docs/designs/v14_migration_notes.md` documents that in
-Frappe v14, GST/India-localisation features (including e-invoicing) move to
-the standalone `india-compliance` app. That migration is currently paused
-with the ASP/GSP vendor decision undecided (see project memory: "TaxPro GSP
-migration - PAUSED"). Spending effort rewriting `einv.py`'s internals risks
-being wasted work if this module gets replaced wholesale.
+**Why deferred:** `docs/designs/v14_migration_notes.md` says that in Frappe
+v14, GST features (e-invoicing included) move to the standalone
+`india-compliance` app. A rewrite of `einv.py` is wasted work if the app
+replaces this module.
 
 **Pros:** Real, measurable N+1 - this runs on every invoice, in production,
 today, regardless of when v14 migration happens (which has no committed
@@ -64,9 +50,7 @@ lower-risk internal batch jobs and validation hooks.
 
 **Effort:** M (human ~2-3 hrs / CC ~20-30 min)
 **Priority:** P2
-**Depends on:** Revisit once the v14 / india-compliance migration decision
-unpauses - if the module is being replaced soon, this becomes moot; if the
-migration stays paused indefinitely, this should be picked up on its own.
+**Depends on:** The v14 upgrade date. If there is no date, do this on its own.
 
 ---
 
