@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Dev guide
 
 ## Skills needed to work in this repo
@@ -6,7 +8,7 @@
 - **ERPNext accounting/transaction domain**: GL Entry semantics, invoice/journal/payment entry submit-cancel lifecycle, period-close and freeze conventions — most validations and the transaction view-lock feature sit on top of this.
 - **Indian GST compliance domain**: e-Invoicing (IRN/QR code via ASP/GSP), e-Way Bill lifecycle, GSTIN verification — needed for anything touching `india_gst_api/`.
 - **MySQL/MariaDB**: several hot paths (reports, cleanup jobs, the transaction lock's `doctype_conditions` conditions) work directly in SQL, not just the ORM.
-- See `docs/claude/house-style.md` for this repo's house style (batched-query pattern for N+1s, query-count test guard, lint invocation).
+- See `docs/ai/house-style.md` for this repo's house style (batched-query pattern for N+1s, query-count test guard, lint invocation).
 
 ## Commands
 

@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Architecture: GST/ASP integration, async pattern, custom doctypes
 
 **GST/ASP integration (`india_gst_api/`) is a thin API client layer** — `einv.py` (e-invoicing/IRN), `eway_bill_api.py` (e-way bill lifecycle), `gst_api.py`/`gst_public_api.py` (GSTIN verification) all call out to government-authorized ASP/GSP endpoints and write results back onto Sales Invoice / eWay Bill documents. Credentials are stored on `Rohit Settings` (not `Rohit GST Settings`, despite the name). `whitebooks_provider.py` owns the base URLs, the credentials, the reply envelope (`is_success`/`error_codes`/`unwrap`) and the authenticated e-Invoice and e-Way Bill clients (`einvoice_request`/`eway_request`). Use them; don't call `requests` directly for a new GST API.

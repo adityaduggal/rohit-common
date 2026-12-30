@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Architecture: transaction view-lock
 
 **Transaction view-lock is a security/access-control feature**, not just a validation: `rohit_common/validations/transaction_lock.py`, wired via `has_permission`/`permission_query_conditions` in `hooks.py`, originally for 12 transactional doctypes (Sales/Purchase Invoice, POS Invoice, Journal Entry, Payment Entry, GL Entry, Delivery Note, Purchase Receipt, Stock Entry, Quotation, Sales/Purchase Order), now also Stock Reconciliation — check `LOCKED_DOCTYPE_DATE_FIELDS` in `transaction_lock.py` for the current, authoritative list rather than assuming it matches this doc.

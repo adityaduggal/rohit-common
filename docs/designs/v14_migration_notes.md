@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Version 14 Migration & Upgrade Notes
 
 This document contains a consolidated list of modules, domains, and features that have been decoupled or moved to separate standalone applications starting in **Frappe / ERPNext Version 14**.
