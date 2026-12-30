@@ -2,6 +2,7 @@
 
 This file gives guidance to every coding agent that works in this repository.
 Shared rules: adityaduggal/ai-coding `rules/frappe-rules.md` (read its v13 notes) and `rules/env-check.md`.
+Every change follows `rules/gh-workflow.md` and `rules/git-branches.md`. Workflow steps and model tiers: `standards/WORKFLOWS.md`.
 
 ## The user does these, never the agent
 
@@ -49,7 +50,7 @@ On branch `version-13`, `requirements.txt` must stay compatible with `frappe/req
 
 ## GitHub
 
-All GitHub repos, issues and PRs for this project are in `adityaduggal`, never in `erpnext-apps`. The `erpnext-apps` git remote is a read-only upstream: do not create issues or PRs there. Push to the `upstream` remote (adityaduggal/rohit-common). Always pass `-R adityaduggal/<repo>` to `gh`: `adityaduggal/rohit-common` and `adityaduggal/rigpl-erpnext`.
+All GitHub repos, issues and PRs for this project are in `adityaduggal`, never in `erpnext-apps`. Push to the `upstream` remote (adityaduggal/rohit-common). Always pass `-R adityaduggal/<repo>` to `gh`: `adityaduggal/rohit-common` and `adityaduggal/rigpl-erpnext`.
 
 ## Bash output
 
