@@ -17,7 +17,7 @@ A file is formatted in full the first time you touch it, in its own `style:` com
 
 ## Releases
 
-`version-13` is the default branch and the released code. Each release gets a tag `v13.x.y`. The hotfix branch model is not in use yet (adityaduggal/ai-coding#63).
+`version-13` is the default branch and the released code. Each merge of a `feat`, `fix`, `perf` or `revert` pull request makes a tag `v13.x.y` and a release page (`.github/workflows/release.yml`). A breaking change raises the minor number, because the major number is the Frappe major. The app reads its version from the latest tag (`rohit_common/app_version.py`), so no file holds the number of a release. The hotfix branch model is not in use yet (adityaduggal/ai-coding#63).
 
 ## Local setup
 
