@@ -2,17 +2,19 @@ name: AI docs
 
 on:
   push:
+    branches: [version-13]
   pull_request:
 
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           repository: adityaduggal/ai-coding
-          ref: 19f75e07e0e21dd1d97a98ceb1cc7d4b4b76ebf0
+          ref: 5443f0daec1a91dbb50896382a74d052e652cea0
           path: .ai-coding
       - uses: actions/setup-python@v5
         with:
