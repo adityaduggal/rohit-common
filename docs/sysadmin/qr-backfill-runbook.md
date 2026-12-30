@@ -93,7 +93,7 @@ report = backfill_signed_qr_code()
 The PNG files on dev are a partial copy:
 
 | Year | PNG on disk | PNG missing |
-|------|-------------|-------------|
+| ------ | ------------- | ------------- |
 | 2022 | 4,080 | 254 |
 | 2023 | 5,512 | 336 |
 | 2024 | 3,380 | 3,126 |

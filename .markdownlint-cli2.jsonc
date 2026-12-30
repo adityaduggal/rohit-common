@@ -1,0 +1,9 @@
+// The shared config of ai-coding (standards/.markdownlint-cli2.jsonc), plus one override.
+{
+	"config": {
+		"MD013": false,
+		// docs-index.py writes the "Docs index" link above the first heading.
+		"MD041": false,
+		"MD045": true
+	}
+}

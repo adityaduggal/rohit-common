@@ -64,7 +64,7 @@ Without the flag, ERPNext runs `erpnext.setup.utils.before_tests` and commits th
 On 2026-11-26 the live tables had these differences from the dump:
 
 | Table | Difference | Action |
-|---|---|---|
+| --- | --- | --- |
 | Item Price | New column `batch_no`, wider decimals | None |
 | Leave Application | Wider decimals | None |
 | Leave Allocation | New columns `company`, `leave_policy_assignment`, wider decimals | Set `company` from the Employee (`set_company_in_leave_ledger_entry`) |
