@@ -169,6 +169,8 @@ class TestLogCleanup(unittest.TestCase):
 	def test_purges_access_logs_over_more_than_one_batch(self):
 		for suffix in ("old-2", "old-3"):
 			self._access_log(suffix, TEST_CREATION)
+		# The batch deletes commit, so the rows are committed first.
+		# nosemgrep
 		frappe.db.commit()
 		with patch.object(db_housekeeping, "BATCH_SIZE", 2):
 			self.assertEqual(db_housekeeping.purge_access_log(DELETE_DAYS), 3)
@@ -244,6 +246,8 @@ class TestFailedStep(FrappeTestCase):
 
 	def _delete_error_logs(self):
 		frappe.db.delete("Error Log", {"method": self.TITLE})
+		# The code under test commits its Error Log, so the delete is committed too.
+		# nosemgrep
 		frappe.db.commit()
 
 

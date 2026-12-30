@@ -254,6 +254,8 @@ class TestBouncifyKey(FrappeTestCase):
 
 	def setUp(self):
 		frappe.local.bouncify_credits = None
+		# Raw write on purpose: the test sets the stored row, not the Password store.
+		# nosemgrep
 		frappe.db.set_value(
 			"Rohit Settings", None, {"email_base_link": "https://bouncify.test/", "email_api_key": ""}
 		)
@@ -265,6 +267,8 @@ class TestBouncifyKey(FrappeTestCase):
 
 	def test_key_is_read_from_the_password_store(self):
 		set_encrypted_password("Rohit Settings", "Rohit Settings", "test-key", "email_api_key")
+		# Writes the mask that a save leaves in the row.
+		# nosemgrep
 		frappe.db.set_value("Rohit Settings", None, "email_api_key", "*" * 8)
 
 		self.assertEqual(email_utils.get_bouncify_api_key(), ("test-key", "https://bouncify.test/"))

@@ -41,6 +41,8 @@ def commit_batch(query, values):
 	"""Runs one DELETE or UPDATE and commits it. Returns the rows touched."""
 	frappe.db.sql(query, values)
 	count = cint(frappe.db._cursor.rowcount)
+	# Each batch is its own transaction, to keep the row locks short.
+	# nosemgrep
 	frappe.db.commit()
 	return count
 

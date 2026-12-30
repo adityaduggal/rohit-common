@@ -191,6 +191,8 @@ class TestEmptyERPSecret(FrappeTestCase):
 
 	def setUp(self):
 		frappe.db.delete("Error Log", {"method": EXPORT_UPDATE_FAILURE_TITLE})
+		# Raw write on purpose: the test sets the stored row, not the Password store.
+		# nosemgrep
 		frappe.db.set_value(
 			"Rohit Settings",
 			None,
@@ -210,6 +212,8 @@ class TestEmptyERPSecret(FrappeTestCase):
 
 	def test_secret_is_read_from_the_password_store(self):
 		set_encrypted_password("Rohit Settings", "Rohit Settings", "test-secret", "api_secret")
+		# Writes the mask that a save leaves in the row.
+		# nosemgrep
 		frappe.db.set_value("Rohit Settings", None, "api_secret", "*" * 11)
 
 		self.assertEqual(get_login_details()[1], {"Authorization": "token test-key:test-secret"})

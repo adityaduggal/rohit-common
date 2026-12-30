@@ -1,12 +1,28 @@
 # Rohit ERPNext Extensions (Common)
 
-`rohit_common` is a custom Frappe application (app version `0.0.1`) developed by Rohit Industries Group Private Limited. It serves as a central extension, validation, and integration utility layer for ERPNext. It includes robust integrations for Indian GST compliance (E-Invoicing and E-Way Bills via NIC APIs), automated data verification and sanitization, customized document validations, and background housekeeping tasks.
+`rohit_common` is a custom Frappe application developed by Rohit Industries Group Private Limited. It serves as a central extension, validation, and integration utility layer for ERPNext. It includes robust integrations for Indian GST compliance (E-Invoicing and E-Way Bills via NIC APIs), automated data verification and sanitization, customized document validations, and background housekeeping tasks.
+
+It is a shared India compliance and utility app. The company customization app is `rigpl_erpnext`.
+
+Required app: `erpnext`.
+
+## Compatibility
+
+| App version | Frappe | ERPNext | Python | Node |
+| --- | --- | --- | --- | --- |
+| 13.x | 13.x | 13.x | 3.8 | 14.21 |
+
+## Documentation
+
+- [Docs index](docs/index.md)
+- [Contributing](CONTRIBUTING.md)
+- [ai-coding standards](https://github.com/adityaduggal/ai-coding/tree/master/standards)
 
 ---
 
 ## Directory Structure
 
-```
+```text
 rohit_common/
 ├── MANIFEST.in
 ├── README.md                          # App documentation
@@ -93,61 +109,64 @@ rohit_common/
 ### 1. Indian GST Compliance (`india_gst_api/`)
 
 This module provides direct integration with the Indian GST portal and E-Way/E-Invoice sandbox/production APIs via ASP/GSP endpoints:
-* **E-Invoicing ([einv.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/india_gst_api/einv.py))**:
-  * Automated Invoice Reference Number (IRN) generation for Sales Invoices and debit/credit notes.
-  * Generates, converts, and attaches QR Code images directly to the corresponding invoice.
-  * Handles cancellation of IRNs and manages retries for duplicate error codes (e.g., Error Code `2150` for duplicate IRN).
-* **E-Way Bills ([eway_bill_api.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/india_gst_api/eway_bill_api.py))**:
-  * Lifecycle operations: Generation, vehicle updates (Part-B), and cancellation.
-  * Automates distance calculation between shipping and billing addresses utilizing Google Maps distance matrix API (maximum threshold capped at 3999 km).
-  * Automatically fetches detailed PDF printouts of generated E-Way bills from NIC and saves them as attachments.
-* **GSTIN Portal Verification ([gst_api.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/india_gst_api/gst_api.py))**:
-  * Validates GSTIN syntax.
-  * Fetches registration information (status, taxpayer type, trade name) from the portal.
-  * Automated renewal of active API access tokens.
+
+- **E-Invoicing ([einv.py](rohit_common/rohit_common/india_gst_api/einv.py))**:
+  - Automated Invoice Reference Number (IRN) generation for Sales Invoices and debit/credit notes.
+  - Generates, converts, and attaches QR Code images directly to the corresponding invoice.
+  - Handles cancellation of IRNs and manages retries for duplicate error codes (e.g., Error Code `2150` for duplicate IRN).
+- **E-Way Bills ([eway_bill_api.py](rohit_common/rohit_common/india_gst_api/eway_bill_api.py))**:
+  - Lifecycle operations: Generation, vehicle updates (Part-B), and cancellation.
+  - Automates distance calculation between shipping and billing addresses utilizing Google Maps distance matrix API (maximum threshold capped at 3999 km).
+  - Automatically fetches detailed PDF printouts of generated E-Way bills from NIC and saves them as attachments.
+- **GSTIN Portal Verification ([gst_api.py](rohit_common/rohit_common/india_gst_api/gst_api.py))**:
+  - Validates GSTIN syntax.
+  - Fetches registration information (status, taxpayer type, trade name) from the portal.
+  - Automated renewal of active API access tokens.
 
 ### 2. Custom Business Logic & Validations (`validations/`)
 
-Events in [hooks.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/hooks.py) route document lifecycles through these hooks to enforce data integrity:
-* **Address ([address.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/validations/address.py))**:
-  * Ensures pin codes contain only valid alphanumeric strings.
-  * Checks the GSTIN prefix matching the numeric code of the chosen State.
-  * Triggers portal lookup for validation, updating GST validation timestamps and details.
-* **Asset & Category ([asset.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/validations/asset.py), [asset_category.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/validations/asset_category.py))**:
-  * Generates automated asset naming serials with a check digit (format: `YYYYMM-CategoryShort-SerialDigit`).
-  * Restricts asset short names to exactly three uppercase alphanumeric characters (excluding confusing characters 'I' and 'O').
-  * Prevents changes to asset category details once submitted assets are associated.
-* **Sales / Purchase Invoices ([sales_invoice.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/validations/sales_invoice.py), [purchase_invoice.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/validations/purchase_invoice.py))**:
-  * Validates local vs. central tax templates based on shipping state and supplier/company state.
-  * Matches naming series conventions with those registered on the Taxes and Charges template.
-  * Enforces matching tax calculations between transaction records and the master template.
-  * Asynchronously queues document submission if the invoice contains 10 or more items to prevent Desk timeouts.
-* **DocShare ([docshare.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/validations/docshare.py))**:
-  * Implements recursive sharing: sharing or unsharing a folder propagates the exact permission flags (read, write, share, everyone) to all nested subfolders and files.
+Events in [hooks.py](rohit_common/hooks.py) route document lifecycles through these hooks to enforce data integrity:
+
+- **Address ([address.py](rohit_common/rohit_common/validations/address.py))**:
+  - Ensures pin codes contain only valid alphanumeric strings.
+  - Checks the GSTIN prefix matching the numeric code of the chosen State.
+  - Triggers portal lookup for validation, updating GST validation timestamps and details.
+- **Asset & Category ([asset.py](rohit_common/rohit_common/validations/asset.py), [asset_category.py](rohit_common/rohit_common/validations/asset_category.py))**:
+  - Generates automated asset naming serials with a check digit (format: `YYYYMM-CategoryShort-SerialDigit`).
+  - Restricts asset short names to exactly three uppercase alphanumeric characters (excluding confusing characters 'I' and 'O').
+  - Prevents changes to asset category details once submitted assets are associated.
+- **Sales / Purchase Invoices ([sales_invoice.py](rohit_common/rohit_common/validations/sales_invoice.py), [purchase_invoice.py](rohit_common/rohit_common/validations/purchase_invoice.py))**:
+  - Validates local vs. central tax templates based on shipping state and supplier/company state.
+  - Matches naming series conventions with those registered on the Taxes and Charges template.
+  - Enforces matching tax calculations between transaction records and the master template.
+  - Asynchronously queues document submission if the invoice contains 10 or more items to prevent Desk timeouts.
+- **DocShare ([docshare.py](rohit_common/rohit_common/validations/docshare.py))**:
+  - Implements recursive sharing: sharing or unsharing a folder propagates the exact permission flags (read, write, share, everyone) to all nested subfolders and files.
 
 ### 3. Core Overrides (`core/`)
 
-* **File permissions and uploads ([file.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/core/file.py))**:
-  * Overrides standard permission handlers (`custom_file_permissions`) to resolve access queries for files shared or not attached to specific documents.
-  * Prevents users from deleting files checked as `important_document_for_archive`.
-  * Moves file paths between `/public/` and `/private/` assets as the File Attachment Rules allow.
-  * Enhances file name searches, factoring in custom criteria declared on standard forms.
+- **File permissions and uploads ([file.py](rohit_common/core/file.py))**:
+  - Overrides standard permission handlers (`custom_file_permissions`) to resolve access queries for files shared or not attached to specific documents.
+  - Prevents users from deleting files checked as `important_document_for_archive`.
+  - Moves file paths between `/public/` and `/private/` assets as the File Attachment Rules allow.
+  - Enhances file name searches, factoring in custom criteria declared on standard forms.
 
 ### 4. Asynchronous Scheduled Tasks (`scheduled_tasks/`)
 
 Automated jobs executed via the Frappe scheduler:
-* **`auto_update_gstin_status`**: Periodically re-validates GSTIN registrations older than the threshold specified in settings.
-* **`auto_einvoice_tasks`**: Periodically processes drafts marked for submission and generates pending IRN records.
-* **`auto_refresh_gstin_auth_code`**: Renews authentication API tokens daily.
-* **`delete_unneeded_files`**: Cleans up files lacking URLs, purges files flagged for deletion, and moves files to designated archive directories.
-* **`auto_delete_version`**: Prunes historical `Version` logs older than the threshold to minimize DB table bloat. The weekly `db_housekeeping` job runs it.
-* **`auto_update_from_erp`**: Syncs export details (e.g. shipping bills) from a remote master ERP instance using login credentials.
+
+- **`auto_update_gstin_status`**: Periodically re-validates GSTIN registrations older than the threshold specified in settings.
+- **`auto_einvoice_tasks`**: Periodically processes drafts marked for submission and generates pending IRN records.
+- **`auto_refresh_gstin_auth_code`**: Renews authentication API tokens daily.
+- **`delete_unneeded_files`**: Cleans up files lacking URLs, purges files flagged for deletion, and moves files to designated archive directories.
+- **`auto_delete_version`**: Prunes historical `Version` logs older than the threshold to minimize DB table bloat. The weekly `db_housekeeping` job runs it.
+- **`auto_update_from_erp`**: Syncs export details (e.g. shipping bills) from a remote master ERP instance using login credentials.
 
 ### 5. Utility Layer (`utils/`)
 
-* **`email_utils.py`**: Interfacing with the **Bouncify** API to filter out spamtrap, disposable, or invalid email IDs, maintaining clean communications lists in the `Global Emails` table.
-* **`phone_utils.py`**: Uses `phonenumbers` to validate syntax and parse contact inputs, formatting phone numbers to `E164` standard format and detecting the line type.
-* **`rohit_common_utils.py`**: Common tools for sanitizing inputs (trimming, title casing), checking system manager permissions, and sanitizing Document IDs from special characters.
+- **`email_utils.py`**: Interfacing with the **Bouncify** API to filter out spamtrap, disposable, or invalid email IDs, maintaining clean communications lists in the `Global Emails` table.
+- **`phone_utils.py`**: Uses `phonenumbers` to validate syntax and parse contact inputs, formatting phone numbers to `E164` standard format and detecting the line type.
+- **`rohit_common_utils.py`**: Common tools for sanitizing inputs (trimming, title casing), checking system manager permissions, and sanitizing Document IDs from special characters.
 
 ---
 
@@ -158,30 +177,34 @@ File names, size limits, public files and auto deletion are set in **File Attach
 ## Configuration & Key DocTypes
 
 ### `Rohit Settings` (Single DocType)
+
 Acts as the central configuration panel for the application.
-* **E-Invoicing Rules**: Toggles automated e-invoicing (`enable_einvoice`) and defines the start date (`einvoice_applicable_date`).
-* **Background Documents**: Registers which DocTypes can be processed asynchronously in background queues (`bg_submit_cancel_docs`).
-* **Version Control**: Defines lifetime policies (`max_days_to_keep_version`) to limit database storage consumed by changes logs.
+
+- **E-Invoicing Rules**: Toggles automated e-invoicing (`enable_einvoice`) and defines the start date (`einvoice_applicable_date`).
+- **Background Documents**: Registers which DocTypes can be processed asynchronously in background queues (`bg_submit_cancel_docs`).
+- **Version Control**: Defines lifetime policies (`max_days_to_keep_version`) to limit database storage consumed by changes logs.
 
 ### `eWay Bill`
+
 Directly implements NIC E-Way Bill operations:
-* Tracks document number references, distances, vehicle details, and GST responses.
-* Generates `Part-A` details based on active transaction documents.
-* Performs `Part-B` updates for transporters, vehicle number corrections, and reasons.
-* Fetches printable PDF copies directly using whitelisted connection tokens.
+
+- Tracks document number references, distances, vehicle details, and GST responses.
+- Generates `Part-A` details based on active transaction documents.
+- Performs `Part-B` updates for transporters, vehicle number corrections, and reasons.
+- Fetches printable PDF copies directly using whitelisted connection tokens.
 
 ---
 
-## Hooks Reference ([hooks.py](file:///home/aditya/v12/apps/rohit_common/rohit_common/hooks.py))
+## Hooks Reference ([hooks.py](rohit_common/hooks.py))
 
-* **Overridden Whitelisted Methods**:
-  * Overrides `frappe.core.doctype.file.file.get_files_by_search_text` to support customizable field lookups.
-* **Custom Permissions**:
-  * Resolves file permissions using `rohit_common.core.file.custom_file_permissions`.
-* **Standard DocType JavaScript Hooks**:
-  * `Address`: Extends address fields with Google Maps lookups via JS `address.js`.
-  * `Asset`: Extends naming rules and serial allocations in JS `asset.js`.
-  * `Contact`: Extension scripts loaded via JS `contact.js`.
-  * `Sales Taxes and Charges Template`: Integrates layout rules via JS `stct.js`.
-* **Before Migrate Hook**:
-  * Runs migration patches using `rohit_common.before_migrate_patches.execute`.
+- **Overridden Whitelisted Methods**:
+  - Overrides `frappe.core.doctype.file.file.get_files_by_search_text` to support customizable field lookups.
+- **Custom Permissions**:
+  - Resolves file permissions using `rohit_common.core.file.custom_file_permissions`.
+- **Standard DocType JavaScript Hooks**:
+  - `Address`: Extends address fields with Google Maps lookups via JS `address.js`.
+  - `Asset`: Extends naming rules and serial allocations in JS `asset.js`.
+  - `Contact`: Extension scripts loaded via JS `contact.js`.
+  - `Sales Taxes and Charges Template`: Integrates layout rules via JS `stct.js`.
+- **Before Migrate Hook**:
+  - Runs migration patches using `rohit_common.before_migrate_patches.execute`.

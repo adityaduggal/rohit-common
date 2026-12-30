@@ -1,0 +1,14 @@
+name: docs
+
+# The shared docs checks from ai-coding (docs/specs/doc-generator.md there).
+# To move the pin, replace the commit after @.
+on:
+  push:
+    branches: [version-13]
+  pull_request:
+    branches: [version-13]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+jobs:
+  docs:
+    uses: adityaduggal/ai-coding/.github/workflows/docs-check-reusable.yml@5443f0daec1a91dbb50896382a74d052e652cea0

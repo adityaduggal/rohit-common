@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # House style
 
 Facts that belong to this app. General Frappe v13 rules live in the shared `frappe-app-rules` skill.
