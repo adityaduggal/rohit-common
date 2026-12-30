@@ -24,7 +24,7 @@ to run `bench run-tests`, which adds real workflow complexity - not a
 copy-paste GitHub Action. Some upfront setup cost.
 
 **Context:** This bench runs Frappe v13 (13.58.22). The pre-commit config uses
-the ruff toolchain (ai-coding#20; see `docs/claude/house-style.md`). Any CI
+the ruff toolchain (ai-coding#20; see `docs/ai/house-style.md`). Any CI
 setup should pin the same Python/MariaDB versions as this bench to stay
 representative.
 
@@ -46,7 +46,7 @@ with N items, this is roughly 3-5x redundant Sales Invoice fetches plus one
 `frappe.get_doc("GST HSN Code", ...)` per item (only `description` and
 `is_service` are actually used from that doc).
 
-**Why deferred:** CLAUDE.md's `v14_migration_notes.md` documents that in
+**Why deferred:** CLAUDE.md's `docs/designs/v14_migration_notes.md` documents that in
 Frappe v14, GST/India-localisation features (including e-invoicing) move to
 the standalone `india-compliance` app. That migration is currently paused
 with the ASP/GSP vendor decision undecided (see project memory: "TaxPro GSP

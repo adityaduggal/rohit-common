@@ -9,7 +9,7 @@ docs/designs/gst-asp-migration-whitebooks.md).
 e-invoice; the raw `SignedQRCode` string that PNG encodes was never
 persisted (the Charteredinfo-era `attach_qrcode()`, removed 2026-10-27, kept
 only the PNG). This module decodes the PNGs
-back into `signed_qr_code`. Runbook: docs/qr-backfill-runbook.md.
+back into `signed_qr_code`. Runbook: docs/sysadmin/qr-backfill-runbook.md.
 
 A decode is accepted only if re-rendering the text with
 qr_render.render_einvoice_qr_png() gives a pixel-identical PNG — that proves

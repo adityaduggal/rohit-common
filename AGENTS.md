@@ -15,21 +15,21 @@ Shared rules: adityaduggal/ai-coding `rules/frappe-rules.md` (read its v13 notes
 
 It acts as a central extension/validation/integration layer for ERPNext: Indian GST compliance (E-Invoicing and E-Way Bills via ASP/GSP APIs), custom document validations, transaction-level view security, and background housekeeping tasks. See README.md for the full directory/module breakdown — don't duplicate it here.
 
-**Migration context**: `v14_migration_notes.md` documents that in Frappe/ERPNext v14, Indian GST/localisation features move to the standalone `india-compliance` app, and several other domains (HR, payments, chat, education, etc.) are decoupled into separate apps. Keep this in mind if asked about upgrade work — the `india_gst_api/` module here is the v13-era equivalent of what `india-compliance` will own post-upgrade. This app's ASP/GSP vendor is WhiteBooks.in for every GST API (Charteredinfo/TaxPro was removed 2026-10-27) — see `docs/claude/architecture-gst-integration.md`.
+**Migration context**: `docs/designs/v14_migration_notes.md` documents that in Frappe/ERPNext v14, Indian GST/localisation features move to the standalone `india-compliance` app, and several other domains (HR, payments, chat, education, etc.) are decoupled into separate apps. Keep this in mind if asked about upgrade work — the `india_gst_api/` module here is the v13-era equivalent of what `india-compliance` will own post-upgrade. This app's ASP/GSP vendor is WhiteBooks.in for every GST API (Charteredinfo/TaxPro was removed 2026-10-27) — see `docs/ai/architecture-gst-integration.md`.
 
 ## Where to look
 
-Detailed guidance lives in `docs/claude/`, split by topic to keep this file short — read the relevant one when the task touches that area:
+Detailed guidance lives in `docs/ai/`, split by topic to keep this file short — read the relevant one when the task touches that area:
 
-- `docs/claude/dev-guide.md` — skills/domain knowledge needed, and all `bench` commands (tests, migrate, console).
-- `docs/claude/architecture-hooks.md` — how `hooks.py` wires the app together (`doc_events`, `scheduler_events`, permission overrides, `before_migrate`), and the `Rohit Settings` DocType that drives runtime config.
-- `docs/claude/architecture-stock-ledger-index.md` — the `rc_posting_dt` column and SQL rewrite that make backdated stock submits fast (remove on the v14 upgrade).
-- `docs/claude/architecture-transaction-lock.md` — the transaction view-lock feature (read-restriction on aged transactional docs), locked doctypes, bypass role, known gaps.
-- `docs/claude/architecture-gst-integration.md` — the `india_gst_api/` GST/ASP client layer, the WhiteBooks.in client and what each API family does, the async/background job pattern, and where custom DocTypes/validations live.
+- `docs/ai/dev-guide.md` — skills/domain knowledge needed, and all `bench` commands (tests, migrate, console).
+- `docs/ai/architecture-hooks.md` — how `hooks.py` wires the app together (`doc_events`, `scheduler_events`, permission overrides, `before_migrate`), and the `Rohit Settings` DocType that drives runtime config.
+- `docs/ai/architecture-stock-ledger-index.md` — the `rc_posting_dt` column and SQL rewrite that make backdated stock submits fast (remove on the v14 upgrade).
+- `docs/ai/architecture-transaction-lock.md` — the transaction view-lock feature (read-restriction on aged transactional docs), locked doctypes, bypass role, known gaps.
+- `docs/ai/architecture-gst-integration.md` — the `india_gst_api/` GST/ASP client layer, the WhiteBooks.in client and what each API family does, the async/background job pattern, and where custom DocTypes/validations live.
 
 ## Tests
 
-Each `run-tests` command for the user has `--skip-before-tests --skip-test-records`, and uses `--module`, never `--doctype`. The reasons are in `docs/claude/dev-guide.md`.
+Each `run-tests` command for the user has `--skip-before-tests --skip-test-records`, and uses `--module`, never `--doctype`. The reasons are in `docs/ai/dev-guide.md`.
 
 Write tests that use a real site, not stub mocks. Tests run on the site in `$SITE` (`.env`, template `.env.example`).
 

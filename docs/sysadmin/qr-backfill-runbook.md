@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # QR Code Backfill Runbook
 
 This runbook covers how to fill `Sales Invoice.signed_qr_code` from the old

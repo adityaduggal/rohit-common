@@ -18,7 +18,7 @@ def execute():
 	the next migrate. Invoices that fail to decode (e.g. PNG missing on disk)
 	don't fail the patch: they're in the Error Log, and
 	backfill_signed_qr_code() can be re-run from the console. Runbook:
-	docs/qr-backfill-runbook.md.
+	docs/sysadmin/qr-backfill-runbook.md.
 	"""
 	check_dependencies()
 	# Patches run before migrate syncs custom fields, so add the field first.

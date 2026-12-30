@@ -2,6 +2,11 @@
 
 `rohit_common` is a custom Frappe application (app version `0.0.1`) developed by Rohit Industries Group Private Limited. It serves as a central extension, validation, and integration utility layer for ERPNext. It includes robust integrations for Indian GST compliance (E-Invoicing and E-Way Bills via NIC APIs), automated data verification and sanitization, customized document validations, and background housekeeping tasks.
 
+## Documentation
+
+- [Docs index](docs/index.md)
+- [Contributing](CONTRIBUTING.md)
+
 ---
 
 ## Directory Structure

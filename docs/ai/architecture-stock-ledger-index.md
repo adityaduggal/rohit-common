@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Stock Ledger Entry index (`rc_posting_dt`)
 
 ## Why
