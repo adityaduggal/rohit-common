@@ -1,6 +1,8 @@
 #  Copyright (c) 2021. Rohit Industries Group Private Limited and Contributors.
 #  For license information, please see license.txt
 
+from . import __version__ as app_version
+
 app_name = "rohit_common"
 app_title = "Rohit ERPNext Extensions (Common)"
 app_publisher = "Rohit Industries Ltd."
@@ -9,7 +11,6 @@ app_icon = "icon-paper-clip"
 app_color = "#007AFF"
 app_email = "aditya@rigpl.com"
 app_url = "https://github.com/adityaduggal/rohit_common"
-app_version = "0.0.1"
 app_license = "GPLv3"
 required_apps = ["erpnext"]
 hide_in_installer = True
@@ -71,6 +72,7 @@ before_migrate = ["rohit_common.before_migrate_patches.execute"]
 after_migrate = [
 	"rohit_common.utils.workspace_hide.reapply_hidden_workspaces",
 	"rohit_common.core.file.add_file_indexes",
+	"rohit_common.app_version.fetch_tags",
 ]
 
 # Jinja methods for print formats: draws the e-Invoice QR from

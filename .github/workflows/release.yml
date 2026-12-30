@@ -1,0 +1,37 @@
+name: Release
+
+# Makes the tag and the release notes for each feat or fix merge (rohit-common#76).
+# It pushes a tag only, never a commit. The app reads its version from that tag.
+on:
+  push:
+    branches: [version-13]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - name: Release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          npx --yes
+          --package=semantic-release@25.0.9
+          --package=@semantic-release/commit-analyzer@13.0.1
+          --package=@semantic-release/release-notes-generator@14.1.1
+          --package=@semantic-release/github@12.0.11
+          --package=conventional-changelog-conventionalcommits@9.3.1
+          semantic-release
