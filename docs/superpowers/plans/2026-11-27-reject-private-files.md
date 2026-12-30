@@ -37,27 +37,29 @@ Paths below are relative to `rohit_common/`. `RULE_DIR` is `rohit_common/doctype
 ### Task 1: `privacy` field and patch
 
 **Files:**
+
 - Modify: `rohit_common/doctype/file_attachment_rule_spec/file_attachment_rule_spec.json`
 - Create: `patches/v13/migrate_spec_privacy.py`
 - Modify: `patches.txt`, `utils/file_checks.py:42,73`
 - Test: `RULE_DIR/test_file_attachment_rule.py`
 
 **Interfaces:**
+
 - Produces: spec row field `privacy` (Select, default `Any`, label `Privacy`, replaces `private_only`); `migrate_spec_privacy.execute() -> None`.
 
 - [ ] **Step 1: Write the failing tests.** Change `test_private_only_rejects_public_upload` to `specs=[{"privacy": "Private Only"}]`. Add:
 
 ```python
-	def test_patch_converts_private_only_and_removes_approvals(self):
-		rule = self._rule(specs=[{}])
-		frappe.db.sql("""UPDATE `tabFile Attachment Rule Spec` SET private_only = 1, privacy = NULL
-			WHERE parent = %s""", rule.name)
-		frappe.db.set_value("File Attachment Rule", rule.name, "dry_run_status", "Approved")
-		with patch.object(frappe, "reload_doc"):
-			migrate_spec_privacy.execute()
-		self.assertEqual(frappe.db.get_value(
-			"File Attachment Rule Spec", {"parent": rule.name}, "privacy"), "Private Only")
-		self.assertFalse(frappe.db.get_value("File Attachment Rule", rule.name, "dry_run_status"))
+ def test_patch_converts_private_only_and_removes_approvals(self):
+  rule = self._rule(specs=[{}])
+  frappe.db.sql("""UPDATE `tabFile Attachment Rule Spec` SET private_only = 1, privacy = NULL
+   WHERE parent = %s""", rule.name)
+  frappe.db.set_value("File Attachment Rule", rule.name, "dry_run_status", "Approved")
+  with patch.object(frappe, "reload_doc"):
+   migrate_spec_privacy.execute()
+  self.assertEqual(frappe.db.get_value(
+   "File Attachment Rule Spec", {"parent": rule.name}, "privacy"), "Private Only")
+  self.assertFalse(frappe.db.get_value("File Attachment Rule", rule.name, "dry_run_status"))
 ```
 
 On a fresh site the old column does not exist: skip this test with `self.skipTest` if `not frappe.db.has_column("File Attachment Rule Spec", "private_only")`.
@@ -70,11 +72,13 @@ On a fresh site the old column does not exist: skip this test with `self.skipTes
 ### Task 2: Resolve the winning privacy
 
 **Files:**
+
 - Create: `utils/file_privacy.py`
 - Modify: `utils/file_rules.py` (`_load_rule_map`, `_has_rule_table`), `utils/file_checks.py` (`_spec_accepts`)
 - Test: Create `utils/test_file_privacy.py`
 
 **Interfaces:**
+
 - Produces:
   - `file_privacy.ANY`, `PRIVATE_ONLY`, `PUBLIC_ONLY` (str)
   - `get_scope(file_doc) -> tuple | None`: `("DocType", attached_to_doctype)`, else `("Folder", folder)`, `None` for a folder or no folder.
@@ -87,32 +91,32 @@ Resolution: candidates are the rows in scope that match the file name. Empty ext
 - [ ] **Step 1: Write the failing tests** (class set up like `TestFileAttachmentRule`: disable other rules, rollback).
 
 ```python
-	def test_star_and_case_and_compound_extensions(self):
-		self.assertTrue(matches_extension("PHOTO.JPG", ["jpg"]))
-		self.assertTrue(matches_extension("a.tar.gz", ["tar.gz"]))
-		self.assertTrue(matches_extension("a.tar.gz", ["gz"]))
-		self.assertTrue(matches_extension("noextension", ["*"]))
-		self.assertTrue(matches_extension("a.pdf", []))
-		self.assertFalse(matches_extension("a.pdfx", ["pdf"]))
+ def test_star_and_case_and_compound_extensions(self):
+  self.assertTrue(matches_extension("PHOTO.JPG", ["jpg"]))
+  self.assertTrue(matches_extension("a.tar.gz", ["tar.gz"]))
+  self.assertTrue(matches_extension("a.tar.gz", ["gz"]))
+  self.assertTrue(matches_extension("noextension", ["*"]))
+  self.assertTrue(matches_extension("a.pdf", []))
+  self.assertFalse(matches_extension("a.pdfx", ["pdf"]))
 
-	def test_no_public_only_row_means_no_winner(self):
-		self._rule(specs=[{"privacy": "Private Only", "allowed_extensions": "pdf"}])
-		self.assertIsNone(get_winner(("DocType", "ToDo"), "a.pdf"))
+ def test_no_public_only_row_means_no_winner(self):
+  self._rule(specs=[{"privacy": "Private Only", "allowed_extensions": "pdf"}])
+  self.assertIsNone(get_winner(("DocType", "ToDo"), "a.pdf"))
 
-	def test_priority_wins_in_both_directions(self):
-		public = self._rule(priority=5, condition='doc.description == "x"', **self._public("jpg"))
-		private = self._rule(priority=1,
-			specs=[{"privacy": "Private Only", "allowed_extensions": "jpg"}])
-		winner = get_winner(("DocType", "ToDo"), "a.jpg")
-		self.assertEqual((winner.rule, winner.privacy), (public.name, "Public Only"))
-		self.assertEqual([row.rule for row in winner.overridden], [private.name])
-		private.priority = 9
-		private.save(ignore_permissions=True)
-		self.assertEqual(get_winner(("DocType", "ToDo"), "a.jpg").privacy, "Private Only")
+ def test_priority_wins_in_both_directions(self):
+  public = self._rule(priority=5, condition='doc.description == "x"', **self._public("jpg"))
+  private = self._rule(priority=1,
+   specs=[{"privacy": "Private Only", "allowed_extensions": "jpg"}])
+  winner = get_winner(("DocType", "ToDo"), "a.jpg")
+  self.assertEqual((winner.rule, winner.privacy), (public.name, "Public Only"))
+  self.assertEqual([row.rule for row in winner.overridden], [private.name])
+  private.priority = 9
+  private.save(ignore_permissions=True)
+  self.assertEqual(get_winner(("DocType", "ToDo"), "a.jpg").privacy, "Private Only")
 
-	def test_folder_inheritance_needs_include_subfolders(self):
-		# parent Public Only: child folder has a winner only with include_subfolders = 1;
-		# a child Private Only rule with higher priority wins
+ def test_folder_inheritance_needs_include_subfolders(self):
+  # parent Public Only: child folder has a winner only with include_subfolders = 1;
+  # a child Private Only rule with higher priority wins
 ```
 
 Write the last test body with `_folder` and `_folder_rule` helpers copied from `TestFileAttachmentRule`, and the three assertions named in its comment. `_public(extensions)` returns `{"allow_public": 1, "roles": [{"role": "System Manager"}], "specs": [{"privacy": "Public Only", "allowed_extensions": extensions}]}`.
@@ -124,11 +128,13 @@ Write the last test body with `_folder` and `_folder_rule` helpers copied from `
 ### Task 3: Rule validation, conflict messages and confirmation
 
 **Files:**
+
 - Modify: `RULE_DIR/file_attachment_rule.py`, `RULE_DIR/file_attachment_rule.js`
 - Modify: `utils/file_privacy.py`
 - Test: `utils/test_file_privacy.py`
 
 **Interfaces:**
+
 - Consumes: Task 2.
 - Produces:
   - `file_privacy.find_conflicts(rule_doc) -> list[frappe._dict(extension, winner, loser)]` (unsaved values of `rule_doc` against other enabled rules in overlapping scope)
@@ -142,37 +148,37 @@ Conflict message, exact form: `{extension}: {winner link} (priority {n}, {privac
 - [ ] **Step 1: Write the failing tests.**
 
 ```python
-	def test_public_only_needs_extensions_public_and_role(self):
-		for values in (
-				self._public(""),
-				dict(self._public("jpg"), allow_public=0),
-				dict(self._public("jpg"), roles=[])):
-			with self.assertRaises(frappe.ValidationError, msg=str(values)):
-				self._rule(**values)
+ def test_public_only_needs_extensions_public_and_role(self):
+  for values in (
+    self._public(""),
+    dict(self._public("jpg"), allow_public=0),
+    dict(self._public("jpg"), roles=[])):
+   with self.assertRaises(frappe.ValidationError, msg=str(values)):
+    self._rule(**values)
 
-	def test_equal_priority_conflict_blocks_and_names_both_rules(self):
-		first = self._rule(**self._public("jpg"))
-		with self.assertRaises(frappe.ValidationError) as ctx:
-			self._rule(specs=[{"privacy": "Private Only", "allowed_extensions": "*"}])
-		self.assertIn(first.name, str(ctx.exception))
+ def test_equal_priority_conflict_blocks_and_names_both_rules(self):
+  first = self._rule(**self._public("jpg"))
+  with self.assertRaises(frappe.ValidationError) as ctx:
+   self._rule(specs=[{"privacy": "Private Only", "allowed_extensions": "*"}])
+  self.assertIn(first.name, str(ctx.exception))
 
-	def test_both_settings_in_one_rule_are_refused(self):
-		values = self._public("jpg")
-		values["specs"].append({"privacy": "Private Only", "allowed_extensions": "jpg"})
-		with self.assertRaises(frappe.ValidationError):
-			self._rule(**values)
+ def test_both_settings_in_one_rule_are_refused(self):
+  values = self._public("jpg")
+  values["specs"].append({"privacy": "Private Only", "allowed_extensions": "jpg"})
+  with self.assertRaises(frappe.ValidationError):
+   self._rule(**values)
 
-	def test_conflict_message_says_who_wins(self):
-		winner = self._rule(priority=5, **self._public("jpg"))
-		frappe.clear_messages()
-		loser = self._rule(specs=[{"privacy": "Private Only", "allowed_extensions": "jpg"}])
-		text = str(frappe.get_message_log())
-		for part in (winner.name, loser.name, "priority 5", "private files are rejected",
-				"public-only-against-private-only"):
-			self.assertIn(part, text)
+ def test_conflict_message_says_who_wins(self):
+  winner = self._rule(priority=5, **self._public("jpg"))
+  frappe.clear_messages()
+  loser = self._rule(specs=[{"privacy": "Private Only", "allowed_extensions": "jpg"}])
+  text = str(frappe.get_message_log())
+  for part in (winner.name, loser.name, "priority 5", "private files are rejected",
+    "public-only-against-private-only"):
+   self.assertIn(part, text)
 
-	def test_deletion_condition_with_zero_days_needs_public_only(self):
-		self._rule(deletion_condition='doc.status == "Closed"', **self._public("jpg"))
+ def test_deletion_condition_with_zero_days_needs_public_only(self):
+  self._rule(deletion_condition='doc.status == "Closed"', **self._public("jpg"))
 ```
 
 - [ ] **Step 2: Implement `validate_privacy` in the controller** (call it after `validate_specs`; `on_update` shows the warnings with `frappe.msgprint`). Disabled rules have no conflicts. Folder rules overlap if the folders are equal, or one is an ancestor of the other and the ancestor has `include_subfolders`. A `Private Only` row conflicts only with `Public Only` rows. Relax `validate_deletion` for a rule with a Public Only row.
@@ -183,10 +189,12 @@ Conflict message, exact form: `{extension}: {winner link} (priority {n}, {privac
 ### Task 4: Enforce on upload, submit, move and change
 
 **Files:**
+
 - Modify: `utils/file_privacy.py`, `utils/file_checks.py`, `core/file.py`
 - Test: `utils/test_file_privacy.py`
 
 **Interfaces:**
+
 - Consumes: `get_scope`, `get_winner`.
 - Produces: `file_privacy.check_privacy(file_doc, file_name, is_private) -> None` (throws, title `Attachment Must Be Public` or `Attachment Must Be Private`, with winner link, overridden links, priorities and the guide link).
 
@@ -195,34 +203,34 @@ Behaviour: `Public Only` winner and private file: throw, also when `convert_to_p
 - [ ] **Step 1: Write the failing tests** (`_attach(file_name, is_private)` as in `TestFileAttachmentRule`).
 
 ```python
-	def test_private_upload_is_rejected_also_without_a_matching_rule(self):
-		self._rule(condition='doc.description == "other"', **self._public("jpg"))
-		with self.assertRaises(frappe.ValidationError) as ctx:
-			self._attach("a.jpg", is_private=1)
-		self.assertIn("public-only-against-private-only", str(ctx.exception))
-		self._attach("a.txt", is_private=1)
+ def test_private_upload_is_rejected_also_without_a_matching_rule(self):
+  self._rule(condition='doc.description == "other"', **self._public("jpg"))
+  with self.assertRaises(frappe.ValidationError) as ctx:
+   self._attach("a.jpg", is_private=1)
+  self.assertIn("public-only-against-private-only", str(ctx.exception))
+  self._attach("a.txt", is_private=1)
 
-	def test_only_the_matching_rule_gives_public_rights(self):
-		self._rule(priority=5, condition='doc.description == "other"', **self._public("jpg"))
-		self._rule(specs=[])
-		for is_private in (0, 1):
-			with self.assertRaises(frappe.ValidationError):
-				self._attach("a.jpg", is_private=is_private)
+ def test_only_the_matching_rule_gives_public_rights(self):
+  self._rule(priority=5, condition='doc.description == "other"', **self._public("jpg"))
+  self._rule(specs=[])
+  for is_private in (0, 1):
+   with self.assertRaises(frappe.ValidationError):
+    self._attach("a.jpg", is_private=is_private)
 
-	def test_change_to_private_and_submit_and_move_are_rejected(self):
-		# 1. public a.jpg: is_private = 1 then save raises
-		# 2. a private a.jpg inserted before the rule: before_submit(self.todo) raises
-		# 3. a private a.jpg moved into a Public Only folder: save raises
+ def test_change_to_private_and_submit_and_move_are_rejected(self):
+  # 1. public a.jpg: is_private = 1 then save raises
+  # 2. a private a.jpg inserted before the rule: before_submit(self.todo) raises
+  # 3. a private a.jpg moved into a Public Only folder: save raises
 
-	def test_generated_private_file_and_convert_flag_are_rejected(self):
-		self._rule(**self._public("*"))
-		doc = frappe.get_doc({"doctype": "File", "file_name": "print.pdf", "is_private": 0,
-			"content": frappe.generate_hash(), "attached_to_doctype": "ToDo",
-			"attached_to_name": self.todo.name})
-		frappe.set_user(TEST_USER)
-		doc.flags.convert_to_private = True
-		with self.assertRaises(frappe.ValidationError):
-			doc.insert(ignore_permissions=True)
+ def test_generated_private_file_and_convert_flag_are_rejected(self):
+  self._rule(**self._public("*"))
+  doc = frappe.get_doc({"doctype": "File", "file_name": "print.pdf", "is_private": 0,
+   "content": frappe.generate_hash(), "attached_to_doctype": "ToDo",
+   "attached_to_name": self.todo.name})
+  frappe.set_user(TEST_USER)
+  doc.flags.convert_to_private = True
+  with self.assertRaises(frappe.ValidationError):
+   doc.insert(ignore_permissions=True)
 ```
 
 Write the third test body from its three comment lines.
@@ -234,10 +242,12 @@ Write the third test body from its three comment lines.
 ### Task 5: Dry run list and approval
 
 **Files:**
+
 - Modify: `utils/rule_deletion.py`, `RULE_DIR/file_attachment_rule.json`, `RULE_DIR/file_attachment_rule.js`
 - Test: `utils/test_rule_deletion.py`
 
 **Interfaces:**
+
 - Consumes: `get_winner`, `has_public_only`.
 - Produces:
   - `get_reason(rule, file, parents) -> str | None` replaces `is_due`: `Private rejected` if the file is private, the winner is `Public Only` from this rule, and the document exists; else `Age` if days > 0 and today's checks pass; else `None`. Both need age >= days and a true Deletion Condition.
@@ -251,25 +261,25 @@ Rules: `Age` rows prefill Action `Delete`; `Private rejected` rows are blank. Th
 - [ ] **Step 1: Write the failing tests.** Add a helper `_public_rule(days=0)` that adds to `self.rule` `allow_public`, role `System Manager` and one `Public Only` row `txt`, and keeps its condition. Privacy is DocType wide and ignores that condition, so the helper must also set `deletion_condition='doc.description == "rule-deletion-test"'`. Then no real ToDo file can be listed.
 
 ```python
-	def test_zero_days_lists_new_private_files_with_blank_action(self):
-		self._public_rule()
-		new = self._file(self.todo)
-		rows = rule_deletion._read_rows(self._list_content(self._dry_run()))
-		self.assertEqual(rows[new.name][-2:], ["Private rejected", ""])
+ def test_zero_days_lists_new_private_files_with_blank_action(self):
+  self._public_rule()
+  new = self._file(self.todo)
+  rows = rule_deletion._read_rows(self._list_content(self._dry_run()))
+  self.assertEqual(rows[new.name][-2:], ["Private rejected", ""])
 
-	def test_days_limit_private_files_and_mark_old_public_files(self):
-		self._public_rule(days=30)
-		old, new = self._old_file(self.todo), self._file(self.todo)
-		rows = rule_deletion._read_rows(self._list_content(self._dry_run()))
-		self.assertEqual(rows[old.name][-2], "Private rejected")
-		self.assertNotIn(new.name, rows)
+ def test_days_limit_private_files_and_mark_old_public_files(self):
+  self._public_rule(days=30)
+  old, new = self._old_file(self.todo), self._file(self.todo)
+  rows = rule_deletion._read_rows(self._list_content(self._dry_run()))
+  self.assertEqual(rows[old.name][-2], "Private rejected")
+  self.assertNotIn(new.name, rows)
 
-	def test_actions_are_normalised_and_checked(self):
-		# " make public " and "delete" are accepted and counted; "Keep" raises;
-		# all blank raises; "Make Public" on an Age row raises
+ def test_actions_are_normalised_and_checked(self):
+  # " make public " and "delete" are accepted and counted; "Keep" raises;
+  # all blank raises; "Make Public" on an Age row raises
 
-	def test_privacy_change_removes_the_approval(self):
-		# approve, change the row to "Any" (days 30), save: dry_run_status is empty
+ def test_privacy_change_removes_the_approval(self):
+  # approve, change the row to "Any" (days 30), save: dry_run_status is empty
 ```
 
 Write the last two bodies from their comments, using `_upload` with edited CSV lines.
@@ -281,11 +291,13 @@ Write the last two bodies from their comments, using `_upload` with edited CSV l
 ### Task 6: Nightly job, Delete and Make Public
 
 **Files:**
+
 - Create: `utils/file_publish.py`
 - Modify: `utils/rule_deletion.py` (`delete_listed_files`, `_delete_if_still_due`)
 - Test: `utils/test_rule_deletion.py`
 
 **Interfaces:**
+
 - Consumes: `get_reason`, `_read_actions`, `core.file.check_other_files_with_same_file`, `get_file_path_from_doc`.
 - Produces: `file_publish.make_public(file_doc, comment: str) -> bool`.
 
@@ -296,21 +308,21 @@ The job: blank Action is skipped. `Delete` needs a reason that is not `None`. `M
 - [ ] **Step 1: Write the failing tests** (each uses files made by the test; add cleanup of published paths with `addCleanup`).
 
 ```python
-	def test_each_action_is_done_and_blank_keeps_the_file(self):
-		# three private files: "Delete" -> gone; "Make Public" -> is_private 0, URL starts
-		# with /files/, disk file moved; blank -> unchanged. counts are (1, 1).
+ def test_each_action_is_done_and_blank_keeps_the_file(self):
+  # three private files: "Delete" -> gone; "Make Public" -> is_private 0, URL starts
+  # with /files/, disk file moved; blank -> unchanged. counts are (1, 1).
 
-	def test_shared_disk_file_is_not_published(self):
-		# second File with the same content and URL: both stay private and on disk
+ def test_shared_disk_file_is_not_published(self):
+  # second File with the same content and URL: both stay private and on disk
 
-	def test_name_clash_is_not_overwritten(self):
-		# write other content to public/files/<name> first: it keeps that content
+ def test_name_clash_is_not_overwritten(self):
+  # write other content to public/files/<name> first: it keeps that content
 
-	def test_nothing_is_published_without_approval(self):
-		# dry run only, then delete_approved_files(): file stays private
+ def test_nothing_is_published_without_approval(self):
+  # dry run only, then delete_approved_files(): file stays private
 
-	def test_privacy_removed_after_approval_publishes_nothing(self):
-		# db.set_value the spec row to "Any", clear_rule_cache, run: file stays private
+ def test_privacy_removed_after_approval_publishes_nothing(self):
+  # db.set_value the spec row to "Any", clear_rule_cache, run: file stays private
 ```
 
 Write each body from its comment.
@@ -322,6 +334,7 @@ Write each body from its comment.
 ### Task 7: Guide
 
 **Files:**
+
 - Modify: `docs/user/file-attachments.md`, `utils/guide_utils.py` (in `rohit_common/`), `README.md` (repo root, only if it lists the changed modules)
 - Test: `RULE_DIR/test_file_attachment_rule.py`
 
@@ -331,9 +344,9 @@ Write each body from its comment.
 - [ ] **Step 3a: Write section `## Who can attach public files when Public Only wins` with a red heading.** Cover: only the matching rule gives public rights, Allow Public Files needed, no matching rule, unsaved form, other overridden rules, a role table for these cases, and how to remove the right of a role. In `guide_utils.py` add `RED_SECTIONS = {"who-can-attach-public-files-when-public-only-wins"}`; for these sections the `<b>` of the summary gets `class="text-danger"`. Test:
 
 ```python
-	def test_public_rights_section_has_a_red_heading(self):
-		self.assertIn('<details data-guide-section="who-can-attach-public-files-when-public-only-wins">'
-			'<summary><b class="text-danger">', get_file_attachment_guide())
+ def test_public_rights_section_has_a_red_heading(self):
+  self.assertIn('<details data-guide-section="who-can-attach-public-files-when-public-only-wins">'
+   '<summary><b class="text-danger">', get_file_attachment_guide())
 ```
 
 - [ ] **Step 4: Update** Allowed files table, Priority ("only one rule applies" now has this exception), Public files, Auto deletion, Dry run and approval, Keep some files, Errors, Limits.

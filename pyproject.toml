@@ -1,3 +1,7 @@
+[tool.bench.frappe-dependencies]
+frappe = ">=13.0.0,<14.0.0"
+erpnext = ">=13.0.0,<14.0.0"
+
 [tool.ruff]
 line-length = 110
 target-version = "py38"
@@ -20,7 +24,6 @@ ignore = [
     "B018", # useless expression, not assigned to anything
     "B023", # function doesn't bind loop variable - will have last iteration's value
     "B904", # raise inside except without from
-    "E101", # indentation contains mixed spaces and tabs
     "E402", # module level import not at top of file
     "E501", # line too long
     "E741", # ambiguous variable name
@@ -43,7 +46,3 @@ typing-modules = ["frappe.types.DF"]
 quote-style = "double"
 indent-style = "tab"
 docstring-code-format = true
-
-[tool.bench.frappe-dependencies]
-frappe = ">=13.0.0,<14.0.0"
-erpnext = ">=13.0.0,<14.0.0"

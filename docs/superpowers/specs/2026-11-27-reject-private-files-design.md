@@ -1,6 +1,7 @@
 # Design: reject private attachments (File Attachment Rule)
 
 ## Context
+
 Blog Post files are for public viewing, so private attachments are wrong there. A rule
 **Condition** cannot express this: in a DocType rule `doc` is the document, not the File, and a
 condition only selects a rule. No setting rejects private files today. The existing private files
@@ -11,6 +12,7 @@ Non-goals: new form sections or scripts; rewriting file links inside post conten
 Anti-goal: any deletion or publication without approval.
 
 ## Approaches
+
 1. **Spec row Privacy (chosen).** Per extension, for example reject private jpg, allow private pdf.
 2. Rule checkbox. Simpler, but all-or-nothing, and must be copied to related rules.
 3. Spec row limited to its own rule. Rejected: another rule would still accept the private file.
@@ -18,11 +20,13 @@ Anti-goal: any deletion or publication without approval.
 ## Behaviour
 
 ### Spec row
+
 - `private_only` (Check) becomes `privacy` (Select: `Any`, `Private Only`, `Public Only`).
 - A `Public Only` row needs Allowed Extensions: a list, or `*` for all. `*` works on any row.
 - A `Public Only` row needs Allow Public Files and at least one role on its rule (my call).
 
 ### Scope and priority
+
 - DocType: a Public Only / Private Only setting from an enabled rule applies by extension to all
   documents of the DocType, also when no rule matches or the form is new. Condition and
   Valid From of the setting rule are ignored here (my call).
@@ -43,15 +47,17 @@ Anti-goal: any deletion or publication without approval.
   **not edited** (replaces the earlier idea of unticking Private Only).
 
 ### Conflict: one rule rejects private, another accepts only private
+
 The higher priority wins, in both directions:
 
 | Higher priority row | Private file | Public file |
-|---|---|---|
+| --- | --- | --- |
 | `Public Only` | Rejected | Accepted only for the public roles of the matching rule |
 | `Private Only` | Accepted | Rejected on all documents in scope |
 
 Every message is explicit. It names the extension, the winning rule and the overridden rule
 (links), both priorities, the result, and how to change it (edit a priority or a row):
+
 - **Save:** the confirmation dialog lists each conflict before the rule is saved. It also shows
   when the saved rule is the losing one.
 - **Equal priority:** save is blocked, and the message names both rules.
@@ -61,9 +67,11 @@ Every message is explicit. It names the extension, the winning rule and the over
   the form says so.
 
 ### Where private files are rejected
+
 Upload (never silently converted), submit, folder move, and a change from public to private.
 
 ### Existing files: current dry run and approval
+
 - Dry Run is available if Delete After Days > 0 **or** the rule has a Public Only row.
   Delete After Days stays 0 or at least 30.
 - CSV gets `Reason` and `Action` columns.
@@ -82,6 +90,7 @@ Upload (never silently converted), submit, folder move, and a change from public
   one. Links inside content keep the old URL and break (stated in the confirmation and guide).
 
 ## Files (under `rohit_common/`)
+
 - `rohit_common/doctype/file_attachment_rule_spec/*.json`: `privacy` field.
 - `rohit_common/doctype/file_attachment_rule/file_attachment_rule.{py,js,json}`: validation,
   conflict warning, dry run button and section visibility.
@@ -105,15 +114,18 @@ Upload (never silently converted), submit, folder move, and a change from public
 - Tests: `test_file_attachment_rule.py`, `utils/test_rule_deletion.py`.
 
 ## Blog Post after delivery
+
 1. Rule on Blog Post: row `*`, `Public Only`; Allow Public Files; roles; Delete After Days 0.
 2. Dry Run Deletion, set Action per row, attach Edited List, save, Approve.
 
 ## Verification
+
 Tests for: private rejected, priority in both directions, conflict message text, equal-priority
 block, folder inheritance, `*`, dry run
 at 0 and 30 days, each Action, skip cases, no change without approval, patch.
 You run `bench migrate` and `run-tests --skip-before-tests` on `dev-rb-v12`; I run neither.
 
 ## After approval
+
 Save this as `docs/superpowers/specs/2026-11-27-reject-private-files-design.md` in a worktree,
 then write the implementation plan (superpowers:writing-plans). Repo is `adityaduggal/rohit-common`.

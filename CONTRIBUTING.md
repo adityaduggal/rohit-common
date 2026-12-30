@@ -17,7 +17,7 @@ A file is formatted in full the first time you touch it, in its own `style:` com
 
 ## Releases
 
-A release is a pull request from `version-13-hotfix` to `version-13`, tagged `v13.x.y`.
+`version-13` is the default branch and the released code. Each release gets a tag `v13.x.y`. The hotfix branch model is not in use yet (adityaduggal/ai-coding#63).
 
 ## Local setup
 

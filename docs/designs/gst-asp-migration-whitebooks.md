@@ -267,6 +267,7 @@ field plus a backfill patch for historical invoices.
 ## Approaches Considered
 
 ### Approach A: Direct swap
+
 Write `whitebooks_client.py` directly (OAuth2 client_id/secret, token cache),
 replace `gsp_session.py` and the Charteredinfo-specific header logic in
 `einv.py`/`eway_bill_api.py` in place. Smallest diff, fastest to ship.
@@ -275,6 +276,7 @@ through twice, Charteredinfo→TaxPro branding→WhiteBooks) redoes this work
 from scratch.
 
 ### Approach B: Thin provider interface
+
 Everything in A, plus one small GSP-provider contract (`get_headers()`,
 `get_base_url(api_name)`, `refresh_session()`) with `whitebooks_provider.py`
 implementing it. Mirrors `india-compliance`'s own pluggable-GSP shape more
@@ -284,6 +286,7 @@ since only one live provider exists to validate it against (no second
 provider kept around per Premise 4).
 
 ### Approach C: B + real-time submission + backlog recovery path (chosen)
+
 Everything in B, plus **two distinct submission paths**, not a single bulk
 redesign (revised during plan-eng-review after clarifying the actual
 requirement — see below):
@@ -330,8 +333,8 @@ a bulk-submission feature. The live path needs no webhook at all.
    IRNs synchronously.
 
 Only the backlog path uses `E-Invoice Submission Log`, the OAuth2 client's
-webhook signature verification, and the webhook endpoint (`allow_guest=True`
-+ signature verification + IP allowlist + rate limit, per the architecture
+webhook signature verification, and the webhook endpoint (`allow_guest=True` +
+signature verification + IP allowlist + rate limit, per the architecture
 finding above). Real capability win (the live path meets the actual latency
 requirement via a genuinely new hook the app didn't have; the backlog path
 gives a real recovery mechanism for API outages, upgrading the existing
@@ -466,7 +469,7 @@ Mirrors this repo's existing test pattern (`test_gsp_session.py`,
 `test_transaction_lock.py`). Each new codepath below needs a test before
 implementation is considered complete — not deferred to a follow-up.
 
-```
+```text
 CODE PATHS                                          TEST TYPE
 [+] whitebooks_provider.py (shared OAuth2 client)
   ├── get_headers() — valid token cached          [UNIT] happy path
@@ -656,7 +659,7 @@ full functional correctness per API family (e.g. `search_gstin`/
 ## Failure Modes
 
 | Codepath | Failure scenario | Test? | Error handling? | User-visible? |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | OAuth2 token refresh | WhiteBooks auth endpoint down mid-batch | Yes (Test Coverage) | Yes — fail loud, `whitebooks`-tagged log | Visible (Error Log), not silent |
 | Live path submission | WhiteBooks e-invoice endpoint times out | Yes (Test Coverage) | Yes — fail loud, no silent retry beyond 1 token-refresh | Sales Invoice shows no IRN; needs a status indicator (not yet specified — see below) |
 | Webhook delivery | Duplicate/replayed webhook call | Yes (Test Coverage) | Yes — idempotency dedupe on submission ID | Not visible if dedupe works; **critical gap if it doesn't** — see below |
@@ -671,6 +674,7 @@ a real failure mode.
 
 **Critical gaps flagged** (no test AND no error handling AND would be silent
 if unaddressed):
+
 1. **Webhook idempotency has both a test and error-handling requirement
    specified, but implementation must not skip it** — a duplicate webhook
    double-applying an IRN/status update on `E-Invoice Submission Log` would
@@ -689,7 +693,7 @@ if unaddressed):
 ## Worktree Parallelization Strategy
 
 | Step | Modules touched | Depends on |
-|---|---|---|
+| --- | --- | --- |
 | Shared OAuth2 client + provider interface | `india_gst_api/` (new: whitebooks_provider.py, gsp_provider.py) | — |
 | e-Invoice swap | `india_gst_api/einv.py` | Shared client |
 | Public GST API swap | `india_gst_api/gst_public_api.py`, deletion of `gsp_session.py` | Shared client |
@@ -701,6 +705,7 @@ if unaddressed):
 | Backlog path + webhook | `scheduled_tasks/auto_einvoice_tasks.py` (upgraded sweep), new webhook endpoint | ALL per-family swaps cut over + 14-day stability gate |
 
 **Lanes:**
+
 - Lane A: Shared OAuth2 client → e-Invoice swap (sequential, shared `india_gst_api/`)
 - Lane B: Public GST API swap (parallel with A once shared client lands — different file)
 - Lane C: e-Way Bill swap, auth/plumbing only (parallel with A/B once shared client lands)
@@ -784,8 +789,8 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
     `get_registered_email()` — bypass the OAuth2 token machinery entirely
     for PUBLIC_GST; `_API_PATHS[PUBLIC_GST]` fixed from `/gst` to `""`),
     `gst_public_api.py` (`search_gstin_whitebooks()`/`track_return_whitebooks()`
-    rewritten to hit `/public/search`/`/public/rettrack` with static headers
-    + `email` param instead of the old OAuth2 `call_with_token_retry()`
+    rewritten to hit `/public/search`/`/public/rettrack` with static headers +
+    `email` param instead of the old OAuth2 `call_with_token_retry()`
     path), `rohit_settings.json` (new `whitebooks_gst_email` field),
     `validations/address.py` (`validate_gstin_from_portal()` **cut over
     live** to `search_gstin_whitebooks()` — ahead of the general
@@ -1057,8 +1062,8 @@ of stub-mocking for any further tests in this design.
   - Verify: run `test_gst_api`, `test_gstr1_return_rigpl` and `test_gstr2a_rigpl` on the real bench. Then
     do the sandbox OTP (`575757`) and a GSTR1/GSTR2A fetch.
 
-_JSONL artifact skipped — `jq` not installed on this machine. Install it to
-enable `/autoplan` aggregation across phases._
+*JSONL artifact skipped — `jq` not installed on this machine. Install it to
+enable `/autoplan` aggregation across phases.*
 
 ## What I noticed about how you think
 
