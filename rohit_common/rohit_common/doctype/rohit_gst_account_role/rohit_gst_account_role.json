@@ -1,0 +1,47 @@
+{
+ "creation": "2026-12-31 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "account",
+  "role",
+  "gst_head"
+ ],
+ "fields": [
+  {
+   "fieldname": "account",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Account",
+   "options": "Account",
+   "reqd": 1
+  },
+  {
+   "fieldname": "role",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Role",
+   "options": "RCM Payable\nCash Ledger\nTDS/TCS Credit\nImport Duty Clearing\nDeferred Input\nInput\nOutput",
+   "reqd": 1
+  },
+  {
+   "description": "For RCM Payable, Cash Ledger, Input and Output",
+   "fieldname": "gst_head",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "GST Head",
+   "mandatory_depends_on": "eval:in_list(['RCM Payable', 'Cash Ledger', 'Input', 'Output'], doc.role)",
+   "options": "\nCGST\nSGST\nIGST\nCess"
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-31 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "rohit_common",
+ "name": "Rohit GST Account Role",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

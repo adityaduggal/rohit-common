@@ -5,10 +5,15 @@
  "engine": "InnoDB",
  "field_order": [
   "sb0",
-  "gst_registration_details"
+  "gst_registration_details",
+  "gst_account_roles_section",
+  "gst_account_roles",
+  "gstr9c_section",
+  "gstr9c_expense_heads"
  ],
  "fields": [
   {
+   "collapsible": 1,
    "fieldname": "sb0",
    "fieldtype": "Section Break",
    "label": "GST Registration and OTP Details"
@@ -19,10 +24,35 @@
    "label": "GST Registration Details",
    "options": "GST Registration Details",
    "permlevel": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "gst_account_roles_section",
+   "fieldtype": "Section Break",
+   "label": "GST Account Roles"
+  },
+  {
+   "description": "Used by GSTR-9 Working RIGPL. Input and Output accounts come from GST Settings.",
+   "fieldname": "gst_account_roles",
+   "fieldtype": "Table",
+   "label": "GST Account Roles",
+   "options": "Rohit GST Account Role"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "gstr9c_section",
+   "fieldtype": "Section Break",
+   "label": "GSTR-9C Expense Heads"
+  },
+  {
+   "fieldname": "gstr9c_expense_heads",
+   "fieldtype": "Table",
+   "label": "GSTR-9C Expense Heads",
+   "options": "Rohit GSTR9C Expense Head"
   }
  ],
  "issingle": 1,
- "modified": "2021-07-22 10:37:18.868560",
+ "modified": "2026-12-31 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "rohit_common",
  "name": "Rohit GST Settings",
