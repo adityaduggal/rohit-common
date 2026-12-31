@@ -1,0 +1,30 @@
+{
+ "add_total_row": 0,
+ "creation": "2026-12-31 12:00:00.000000",
+ "disable_prepared_report": 1,
+ "disabled": 0,
+ "docstatus": 0,
+ "doctype": "Report",
+ "idx": 0,
+ "is_standard": "Yes",
+ "modified": "2026-12-31 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "rohit_common",
+ "name": "GSTR-9 Working RIGPL",
+ "owner": "Administrator",
+ "prepared_report": 0,
+ "ref_doctype": "Sales Invoice",
+ "report_name": "GSTR-9 Working RIGPL",
+ "report_type": "Script Report",
+ "roles": [
+  {
+   "role": "Accounts Manager"
+  },
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "RIGB Auditor"
+  }
+ ]
+}
