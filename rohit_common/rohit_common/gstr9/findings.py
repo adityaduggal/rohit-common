@@ -156,7 +156,7 @@ def _completeness(data):
 		return data["dates"]["start"] <= r["date"] <= data["dates"]["end"]
 
 	for doctype, rows, sign in ((SI, data["sales"], -1), (PI, data["purchases"], 1)):
-		for inv in filter(in_year, rows):
+		for inv in (r for r in rows if in_year(r)):
 			for tax in inv["taxes"]:
 				add(
 					doctype,
@@ -164,7 +164,7 @@ def _completeness(data):
 					tax["account_head"],
 					sign * tax["amount"] * (-1 if tax.get("deduct") else 1),
 				)
-	for entry in filter(in_year, data["journals"]):
+	for entry in (j for j in data["journals"] if in_year(j)):
 		for row in entry["rows"]:
 			add(JE, entry["name"], row["account"], row["debit"] - row["credit"])
 
@@ -181,13 +181,16 @@ def _completeness(data):
 			wrong[key[:2]] = (key[0], key[1], None, "{0}: not in ledger {1:,.2f}".format(key[2], amount))
 	if not wrong:
 		return []
+	action = (
+		"Check that each voucher has the Company GSTIN of the filter. A voucher with a blank or other "
+		"Company GSTIN is not in the report."
+	)
 	return [
 		finding(
 			"C2",
 			"Block",
 			"Ledger of GST accounts does not agree with the vouchers that the report read",
-			"Check that each voucher has the Company GSTIN of the filter. A voucher with a blank or other "
-			"Company GSTIN is not in the report.",
+			action,
 			sorted(wrong.values()),
 		)
 	]

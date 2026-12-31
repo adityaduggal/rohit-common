@@ -20,7 +20,7 @@ def _cache_key(key):
 
 
 @frappe.whitelist(methods=["POST"])
-def upload_portal_json(content, company_gstin, fiscal_year):
+def upload_portal_json(content: str, company_gstin: str, fiscal_year: str) -> dict:
 	"""Check a portal JSON and keep it for this user. The filter carries only the key."""
 	report = frappe.get_doc("Report", REPORT)
 	if not report.is_permitted() or not frappe.has_permission(report.ref_doctype, "report"):
@@ -158,7 +158,7 @@ def _unclassified_row(facts):
 	unknown = [f for f in facts if f["cell"] == "U"]
 	row = {
 		"cell": "U",
-		"label": "Unclassified GST entries (must be zero)",
+		"label": _("Unclassified GST entries (must be zero)"),
 		"indent": 0,
 		"vouchers": len(unknown) or None,
 		"status": "Difference" if unknown else "Match",
